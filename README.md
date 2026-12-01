@@ -41,6 +41,27 @@ No build step, no dependencies: plain HTML, CSS and JavaScript.
 The sliders set colour strength, minimum and maximum dot size, and hold time.
 **Un-calibrate** and **Clear stickers and lines** reset the state.
 
+## Database (Supabase, optional)
+
+Every confirmed sticker is saved as **one row** in the Supabase table `dots`
+(colour, position, time, session). Another project can subscribe to new rows with Supabase Realtime
+and immediately knows the colour of each new dot. Totals per colour are in the view `dot_counts`.
+
+Setup:
+1. In the Supabase dashboard, open **SQL Editor**, paste [supabase/schema.sql](supabase/schema.sql) and run it.
+2. Copy `js/supabase.example.js` to `js/supabase.local.js` and fill in the project URL and the
+   public **anon** key. Never use the `service_role` key here. This file is in `.gitignore`.
+3. Reload the page. If the file is missing or the key isn't filled in, the app works as before
+   and saves nothing.
+
+Listening from another project (supabase-js):
+```js
+supabase.channel('dots')
+  .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'dots' },
+      ({ new: dot }) => console.log('new dot:', dot.color))
+  .subscribe();
+```
+
 ## Configuration
 
 [js/config.js](js/config.js) holds the settings you are most likely to change:
@@ -59,8 +80,12 @@ dot tunnel/
 ├── tunnel.html     UI: controls, two canvases, homography output
 ├── css/style.css   Layout and theme
 └── js/
-    ├── config.js   Sticker colours + chessboard size (global constants)
-    └── main.js     All application logic
+    ├── config.js            Sticker colours + chessboard size (global constants)
+    ├── supabase.example.js  Template for the Supabase settings
+    ├── supabase.local.js    Your Supabase URL + anon key (not in git)
+    └── main.js              All application logic
+supabase/
+└── schema.sql      Table, security rules, count view, realtime
 ```
 
 ### Pipeline (one frame, `frame()` in main.js)
@@ -88,6 +113,7 @@ webcam ──► camera canvas (#view)
 | Manual calibration | click handler on `#view` | Four corner clicks → homography |
 | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector (chessboard, stickers and lines) |
 | Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
+| Database | `saveSticker` | Sends one row per new sticker to Supabase in the background (non-blocking) |
 | Counting | `countPerColour`, `updateCounts` | Counts confirmed stickers per colour; only updated when the registry changes, not every frame |
 
 **Coordinate convention:** stickers are stored in normalised wall coordinates (0..1), so they stay

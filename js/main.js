@@ -140,6 +140,7 @@ function addSticker(p, cls) {
     }
     stickers.push(s);
     updateCounts();
+    saveSticker(s);
 }
 function track(now) {
     const hold = +$('hold').value * 1000, tol = 0.015 * RW;
@@ -322,6 +323,25 @@ function updateCounts() {
     $('ntot').textContent = stickers.length;
 }
 document.querySelectorAll('.sw').forEach(el => el.style.background = COL[el.dataset.cls]);
+
+/* ---------- Supabase: one row per confirmed sticker ----------
+   Settings come from js/supabase.local.js (not committed). Without it, nothing is saved.
+   The request runs in the background, so it never blocks the frame loop. */
+const COLOUR_NAME = ['', 'blue', 'pink', 'yellow'];
+const SESSION_ID = crypto.randomUUID();
+const DB = typeof SUPABASE !== 'undefined' && SUPABASE.url && SUPABASE.anonKey && !SUPABASE.anonKey.startsWith('PASTE')
+    ? { url: SUPABASE.url.replace(/\/+$/, '').replace(/\/rest\/v1$/, '') + '/rest/v1/dots', key: SUPABASE.anonKey }
+    : null;
+function saveSticker(s) {
+    if (!DB) return;
+    fetch(DB.url, {
+        method: 'POST',
+        headers: { apikey: DB.key, Authorization: `Bearer ${DB.key}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ session_id: SESSION_ID, sticker_id: s.id, color: COLOUR_NAME[s.cls], x: s.n[0], y: s.n[1] }),
+    })
+        .then(r => r.ok || r.text().then(t => { throw new Error(`${r.status} ${t}`); }))
+        .catch(err => { $('status').textContent = 'Database error: ' + err.message; noteUntil = performance.now() + 5000; });
+}
 function drawRegistry(ctx, pos, r, lw = 1) {   // lw scales the line widths
     const byId = new Map(stickers.map(s => [s.id, s]));
     ctx.beginPath();
@@ -456,7 +476,7 @@ $('aspect').onchange = () => { if (calPts.length === 4) { sync(); H = findHomogr
 $('wallwin').onclick = openWallWindow;
 $('copy').onclick = () => {
     const n = countPerColour();
-    const txt = JSON.stringify({ space: H ? 'wall (0..1)' : 'camera (0..1)', counts: { blue: n[1], pink: n[2], yellow: n[3], total: stickers.length }, stickers: stickers.map(s => ({ id: s.id, color: ['', 'blue', 'pink', 'yellow'][s.cls], x: +s.n[0].toFixed(4), y: +s.n[1].toFixed(4) })), lines }, null, 1);
+    const txt = JSON.stringify({ space: H ? 'wall (0..1)' : 'camera (0..1)', counts: { blue: n[1], pink: n[2], yellow: n[3], total: stickers.length }, stickers: stickers.map(s => ({ id: s.id, color: COLOUR_NAME[s.cls], x: +s.n[0].toFixed(4), y: +s.n[1].toFixed(4) })), lines }, null, 1);
     (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => $('status').textContent = 'Copied.', () => prompt('Copy:', txt));
 };
 
