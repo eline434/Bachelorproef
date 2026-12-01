@@ -329,18 +329,37 @@ document.querySelectorAll('.sw').forEach(el => el.style.background = COL[el.data
    The request runs in the background, so it never blocks the frame loop. */
 const COLOUR_NAME = ['', 'blue', 'pink', 'yellow'];
 const SESSION_ID = crypto.randomUUID();
-const DB = typeof SUPABASE !== 'undefined' && SUPABASE.url && SUPABASE.anonKey && !SUPABASE.anonKey.startsWith('PASTE')
-    ? { url: SUPABASE.url.replace(/\/+$/, '').replace(/\/rest\/v1$/, '') + '/rest/v1/dots', key: SUPABASE.anonKey }
+const DB_KEY = typeof SUPABASE !== 'undefined' && SUPABASE.url && SUPABASE.anonKey && !SUPABASE.anonKey.startsWith('PASTE') ? SUPABASE.anonKey : '';
+const SECRET_KEY = DB_KEY.startsWith('sb_secret_');   // secret keys must never be used in a web page
+const DB = DB_KEY && !SECRET_KEY
+    ? { url: SUPABASE.url.replace(/\/+$/, '').replace(/\/rest\/v1$/, '') + '/rest/v1/dots', key: DB_KEY }
     : null;
+if (SECRET_KEY) {
+    $('status').textContent = 'Database off: supabase.local.js contains a SECRET key. Use the publishable (sb_publishable_…) key.';
+    noteUntil = performance.now() + 20000;
+}
+const dbHeaders = () => ({ apikey: DB.key, Authorization: `Bearer ${DB.key}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' });
+const dbError = err => { $('status').textContent = 'Database error: ' + err.message; noteUntil = performance.now() + 5000; };
 function saveSticker(s) {
     if (!DB) return;
     fetch(DB.url, {
         method: 'POST',
-        headers: { apikey: DB.key, Authorization: `Bearer ${DB.key}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        headers: dbHeaders(),
         body: JSON.stringify({ session_id: SESSION_ID, sticker_id: s.id, color: COLOUR_NAME[s.cls], x: s.n[0], y: s.n[1] }),
     })
         .then(r => r.ok || r.text().then(t => { throw new Error(`${r.status} ${t}`); }))
-        .catch(err => { $('status').textContent = 'Database error: ' + err.message; noteUntil = performance.now() + 5000; });
+        .catch(dbError);
+}
+// Deletes ALL rows in the dots table. Supabase refuses a DELETE without a filter,
+// so "id > 0" is used as a filter that matches every row.
+function clearDatabase() {
+    if (!DB) return;
+    fetch(DB.url + '?id=gt.0', { method: 'DELETE', headers: dbHeaders() })
+        .then(r => {
+            if (!r.ok) return r.text().then(t => { throw new Error(`${r.status} ${t}`); });
+            $('status').textContent = 'Stickers, lines and database cleared.'; noteUntil = performance.now() + 3000;
+        })
+        .catch(dbError);
 }
 function drawRegistry(ctx, pos, r, lw = 1) {   // lw scales the line widths
     const byId = new Map(stickers.map(s => [s.id, s]));
@@ -471,7 +490,7 @@ view.addEventListener('click', e => {
 $('chess').onclick = startChess;
 $('cal').onclick = () => { stopChess(); setH(null); calibrating = true; calPts = []; $('status').textContent = 'Click the TL (top-left) corner dot, then TR, BR, BL.'; };
 $('reset').onclick = () => { stopChess(); calibrating = false; calPts = []; setH(null); };
-$('clear').onclick = () => { stickers = []; lines = []; cands = []; nextId = 1; updateCounts(); };
+$('clear').onclick = () => { stickers = []; lines = []; cands = []; nextId = 1; updateCounts(); clearDatabase(); };
 $('aspect').onchange = () => { if (calPts.length === 4) { sync(); H = findHomography([[0, 0], [RW, 0], [RW, RH], [0, RH]], calPts); Hinv = H && inv(H); } };
 $('wallwin').onclick = openWallWindow;
 $('copy').onclick = () => {

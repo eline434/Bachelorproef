@@ -52,7 +52,9 @@ Setup:
 2. Copy `js/supabase.example.js` to `js/supabase.local.js` and fill in the project URL and the
    public **anon** key. Never use the `service_role` key here. This file is in `.gitignore`.
 3. Reload the page. If the file is missing or the key isn't filled in, the app works as before
-   and saves nothing.
+   and saves nothing. A `sb_secret_…` key is refused on purpose: secret keys bypass all security rules.
+
+**Clear stickers and lines** also deletes **all** rows in `dots` (from every session).
 
 Listening from another project (supabase-js):
 ```js
@@ -113,7 +115,7 @@ webcam ──► camera canvas (#view)
 | Manual calibration | click handler on `#view` | Four corner clicks → homography |
 | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector (chessboard, stickers and lines) |
 | Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
-| Database | `saveSticker` | Sends one row per new sticker to Supabase in the background (non-blocking) |
+| Database | `saveSticker`, `clearDatabase` | Sends one row per new sticker to Supabase in the background (non-blocking); empties the table on clear |
 | Counting | `countPerColour`, `updateCounts` | Counts confirmed stickers per colour; only updated when the registry changes, not every frame |
 
 **Coordinate convention:** stickers are stored in normalised wall coordinates (0..1), so they stay
