@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Dot wall homography</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <h1>Dot wall homography</h1>
+    <p class="sub">Finds sticker dots on the wall, flattens the wall with a homography, and draws permanent lines
+        between stickers. Ignores anything that moves, such as pupils.</p>
+
+    <div class="bar">
+        <button class="main" id="start">Start webcam</button>
+        <button id="chess">Calibrate with chessboard</button>
+        <button id="cal">Calibrate wall (4 corners)</button>
+        <button id="reset">Un-calibrate</button>
+        <button id="clear">Clear stickers and lines</button>
+        <label class="chk"><input type="checkbox" id="cb" checked> Blue</label>
+        <label class="chk"><input type="checkbox" id="cp" checked> Pink</label>
+        <label class="chk"><input type="checkbox" id="cy" checked> Yellow</label>
+        <label>Colour strength<input type="range" id="smin" min="15" max="80" value="35"></label>
+        <label>Min dot size<input type="range" id="amin" min="2" max="200" value="8"></label>
+        <label>Max dot size<input type="range" id="amax" min="20" max="2000" value="400"></label>
+        <label>Hold still for (s)<input type="range" id="hold" min="0.3" max="5" step="0.1" value="1.5"></label>
+        <label>New sticker connects to<select id="mode">
+                <option value="nearest">its nearest stickers</option>
+                <option value="radius">all stickers within distance</option>
+                <option value="none">nothing</option>
+            </select></label>
+        <label>How many nearest<input type="range" id="knn" min="1" max="6" value="3"></label>
+        <label>Distance<input type="range" id="rad" min="2" max="60" value="25"></label>
+        <label>Wall width / height<input type="number" id="aspect" value="1.5" step="0.05" min="0.3" max="5"
+                style="width:80px"></label>
+        <button id="copy">Copy stickers and lines (JSON)</button>
+        <button id="wallwin">Open wall window (2nd screen)</button>
+    </div>
+
+    <p id="status">Press “Start webcam”.</p>
+
+    <div class="views">
+        <figure><canvas id="view" width="640" height="360"></canvas>
+            <figcaption>Camera view. Only used to calibrate the wall (chessboard or 4 corners); confirmed stickers are shown here for reference.
+            </figcaption>
+        </figure>
+        <figure><canvas id="rect" width="480" height="320"></canvas>
+            <figcaption>Wall seen straight-on (after homography). Stickers are detected here: yellow rings are candidates being checked, filled dots are confirmed stickers.</figcaption>
+        </figure>
+    </div>
+    <p style="margin:14px 0 4px;font-size:13px;color:var(--mute)">Homography H (wall → camera)</p>
+    <pre id="hout">not calibrated</pre>
+
+    <script src="js/config.js"></script>
+    <script src="js/main.js"></script>
+</body>
+
+</html>
