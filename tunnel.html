@@ -41,6 +41,13 @@
 
     <p id="status">Press “Start webcam”.</p>
 
+    <div class="counts" aria-live="polite">
+        <span class="count"><i class="sw" data-cls="1"></i>Blue <b id="n1">0</b></span>
+        <span class="count"><i class="sw" data-cls="2"></i>Pink <b id="n2">0</b></span>
+        <span class="count"><i class="sw" data-cls="3"></i>Yellow <b id="n3">0</b></span>
+        <span class="count total">Total <b id="ntot">0</b></span>
+    </div>
+
     <div class="views">
         <figure><canvas id="view" width="640" height="360"></canvas>
             <figcaption>Camera view. Only used to calibrate the wall (chessboard or 4 corners); confirmed stickers are shown here for reference.

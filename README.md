@@ -34,7 +34,9 @@ No build step, no dependencies: plain HTML, CSS and JavaScript.
 3. Place stickers on the wall. Once a dot has stayed still for the time set in *Hold still for (s)*,
    it becomes a permanent sticker and is connected to other stickers (nearest stickers, all
    stickers within a distance, or nothing).
-4. **Copy** exports the stickers and lines as JSON (coordinates 0..1 in wall space).
+4. Below the status line, a counter shows how many confirmed stickers there are per colour
+   (blue, pink, yellow) and in total. Candidates that are still being checked are not counted.
+5. **Copy** exports the stickers, lines and counts per colour as JSON (coordinates 0..1 in wall space).
 
 The sliders set colour strength, minimum and maximum dot size, and hold time.
 **Un-calibrate** and **Clear stickers and lines** reset the state.
@@ -86,6 +88,7 @@ webcam ──► camera canvas (#view)
 | Manual calibration | click handler on `#view` | Four corner clicks → homography |
 | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector (chessboard, stickers and lines) |
 | Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
+| Counting | `countPerColour`, `updateCounts` | Counts confirmed stickers per colour; only updated when the registry changes, not every frame |
 
 **Coordinate convention:** stickers are stored in normalised wall coordinates (0..1), so they stay
 correct when the calibration or window size changes. `H` maps wall to camera, and `Hinv` maps camera to wall.
