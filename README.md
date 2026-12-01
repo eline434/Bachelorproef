@@ -1,0 +1,99 @@
+# Dot Tunnel – Dot wall homography
+
+Browser prototype for my bachelor thesis. A webcam films a wall with coloured sticker dots.
+The app flattens the wall with a **homography** (wall seen straight-on), detects the stickers
+(blue, pink, yellow), and draws **permanent lines** between them. Anything that moves, such as
+pupils or hands, is ignored because a dot has to stay still for a while before it counts as a sticker.
+
+No build step, no dependencies: plain HTML, CSS and JavaScript.
+
+## Installation
+
+1. Clone the repository:
+   ```bash
+   git clone <repo-url>
+   cd "dot tunnel"
+   ```
+2. Serve the folder from `localhost` (browsers only allow webcam access on `localhost` or HTTPS):
+   ```bash
+   # pick one
+   python3 -m http.server 8000
+   npx serve .
+   ```
+   VS Code's *Live Server* extension also works.
+3. Open <http://localhost:8000/tunnel.html> in Chrome or Edge and allow camera access.
+
+## Usage
+
+1. **Start webcam.**
+2. Calibrate the wall, using one of two methods:
+   - **Calibrate with chessboard**: opens a wall window that shows a chessboard. Put it fullscreen
+     on the projector (double-click). The app finds the board and calculates the homography automatically.
+   - **Calibrate wall (4 corners)**: click the top-left, top-right, bottom-right and bottom-left
+     corner dot in the camera view. Clicks snap to the nearest detected dot.
+3. Place stickers on the wall. Once a dot has stayed still for the time set in *Hold still for (s)*,
+   it becomes a permanent sticker and is connected to other stickers (nearest stickers, all
+   stickers within a distance, or nothing).
+4. **Copy** exports the stickers and lines as JSON (coordinates 0..1 in wall space).
+
+The sliders set colour strength, minimum and maximum dot size, and hold time.
+**Un-calibrate** and **Clear stickers and lines** reset the state.
+
+## Configuration
+
+[js/config.js](js/config.js) holds the settings you are most likely to change:
+
+| Setting | Meaning |
+|---|---|
+| `COLOURS.<name>.rgb` | Sticker colour (R, G, B, 0–255) |
+| `COLOURS.<name>.tolerance` | How far the hue may deviate, in degrees |
+| `COLOURS.<name>.minBright` | Minimum brightness 0..1 |
+| `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
+
+## Architecture
+
+```
+dot tunnel/
+├── tunnel.html     UI: controls, two canvases, homography output
+├── css/style.css   Layout and theme
+└── js/
+    ├── config.js   Sticker colours + chessboard size (global constants)
+    └── main.js     All application logic
+```
+
+### Pipeline (one frame, `frame()` in main.js)
+
+```
+webcam ──► camera canvas (#view)
+              │
+              │  H⁻¹ (camera → wall)
+              ▼
+        rectified wall (#rect) ──► detect() ──► track() ──► stickers + lines
+                                   colour blobs   hold-still     (permanent registry)
+                                   + circle test  filter
+```
+
+### Modules in `main.js`
+
+| Part | Functions | Role |
+|---|---|---|
+| Colour helpers | `hueOf`, `hueDist` | Convert RGB to hue and compare hues for colour classification |
+| Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
+| Coordinate spaces | `toPx`, `fromPx`, `spc`, `setH` | Convert between normalised wall coordinates (0..1) and pixels; recalibrating keeps stickers in place |
+| Detection | `detect` | Finds coloured blobs and keeps only round ones (aspect ratio + fill ≈ π/4) |
+| Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker; new stickers get lines according to the selected mode |
+| Chessboard calibration | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid`, `startChess`, `finishChess` | Adaptive threshold → square blobs → grid walk → point pairs → homography |
+| Manual calibration | click handler on `#view` | Four corner clicks → homography |
+| Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector (chessboard, stickers and lines) |
+| Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
+
+**Coordinate convention:** stickers are stored in normalised wall coordinates (0..1), so they stay
+correct when the calibration or window size changes. `H` maps wall to camera, and `Hinv` maps camera to wall.
+
+## Git workflow
+
+- `main` always holds a working version.
+- New work happens on a branch: `feature/<name>`, `fix/<name>` or `docs/<name>`.
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
+  `feat:`, `fix:`, `refactor:`, `docs:`, `style:`, `chore:`.
+- Branches are merged into `main` with `--no-ff`, so every feature stays visible in the history.
