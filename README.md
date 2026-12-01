@@ -47,12 +47,21 @@ Every confirmed sticker is saved as **one row** in the Supabase table `dots`
 (colour, position, time, session). Another project can subscribe to new rows with Supabase Realtime
 and immediately knows the colour of each new dot. Totals per colour are in the view `dot_counts`.
 
+**Who may do what:** everyone (the website, publishable key) may only **read**. Only your own
+Supabase user may **add and delete** rows; the tunnel app logs in as that user.
+
 Setup:
-1. In the Supabase dashboard, open **SQL Editor**, paste [supabase/schema.sql](supabase/schema.sql) and run it.
-2. Copy `js/supabase.example.js` to `js/supabase.local.js` and fill in the project URL and the
-   public **anon** key. Never use the `service_role` key here. This file is in `.gitignore`.
-3. Reload the page. If the file is missing or the key isn't filled in, the app works as before
-   and saves nothing. A `sb_secret_…` key is refused on purpose: secret keys bypass all security rules.
+1. Supabase → **Authentication → Users → Add user → Create new user**: email + password, auto-confirm on.
+2. Supabase → **Authentication → Sign In / Providers**: switch off *Allow new users to sign up*.
+3. Supabase → **Project Settings → Data API**: make sure the `public` schema is exposed.
+4. Supabase → **SQL Editor**: paste [supabase/schema.sql](supabase/schema.sql), replace `YOUR-EMAIL`
+   with the user's email, and run it.
+5. Copy `js/supabase.example.js` to `js/supabase.local.js` and fill in the project URL, the
+   **publishable** key, and the user's email + password. This file is in `.gitignore`.
+6. Reload the page. The status line briefly says *Logged in to the database.*
+
+If `supabase.local.js` is missing or not filled in, the app works as before and saves nothing.
+A `sb_secret_…` key is refused on purpose: secret keys bypass all security rules.
 
 **Clear stickers and lines** also deletes **all** rows in `dots` (from every session).
 
@@ -84,7 +93,7 @@ dot tunnel/
 └── js/
     ├── config.js            Sticker colours + chessboard size (global constants)
     ├── supabase.example.js  Template for the Supabase settings
-    ├── supabase.local.js    Your Supabase URL + anon key (not in git)
+    ├── supabase.local.js    Your Supabase URL, key and login (not in git)
     └── main.js              All application logic
 supabase/
 └── schema.sql      Table, security rules, count view, realtime
@@ -115,7 +124,7 @@ webcam ──► camera canvas (#view)
 | Manual calibration | click handler on `#view` | Four corner clicks → homography |
 | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector (chessboard, stickers and lines) |
 | Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
-| Database | `saveSticker`, `clearDatabase` | Sends one row per new sticker to Supabase in the background (non-blocking); empties the table on clear |
+| Database | `getToken`, `dbRequest`, `saveSticker`, `clearDatabase` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), empties the table on clear |
 | Counting | `countPerColour`, `updateCounts` | Counts confirmed stickers per colour; only updated when the registry changes, not every frame |
 
 **Coordinate convention:** stickers are stored in normalised wall coordinates (0..1), so they stay
