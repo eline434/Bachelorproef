@@ -124,6 +124,41 @@ canvas {
     min-height: 1.5em
 }
 
+.counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 12px
+}
+
+.count {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 3px 12px 3px 8px;
+    font-size: 14px
+}
+
+.count b {
+    font-variant-numeric: tabular-nums;
+    min-width: 2ch;
+    text-align: right
+}
+
+.count.total {
+    padding-left: 12px
+}
+
+.sw {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, .25)
+}
+
 pre {
     font-size: 12px;
     background: #fff;

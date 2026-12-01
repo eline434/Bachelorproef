@@ -139,6 +139,7 @@ function addSticker(p, cls) {
         else { const lim = (+$('rad').value / 100) * (H ? RW : VW); d.forEach((v, i) => { if (v < lim) lines.push([stickers[i].id, s.id]); }); }
     }
     stickers.push(s);
+    updateCounts();
 }
 function track(now) {
     const hold = +$('hold').value * 1000, tol = 0.015 * RW;
@@ -306,6 +307,21 @@ function finishChess(pairs) {
 
 /* ---------- drawing ---------- */
 const COL = { 1: rgbStr(COLOURS.blue.rgb), 2: rgbStr(COLOURS.pink.rgb), 3: rgbStr(COLOURS.yellow.rgb) };
+
+/* ---------- sticker count per colour ----------
+   Only confirmed stickers are counted, not candidates. Updated only when the registry changes,
+   not every frame, so it costs nothing while running. */
+const countPerColour = () => {
+    const n = { 1: 0, 2: 0, 3: 0 };
+    stickers.forEach(s => n[s.cls]++);
+    return n;
+};
+function updateCounts() {
+    const n = countPerColour();
+    $('n1').textContent = n[1]; $('n2').textContent = n[2]; $('n3').textContent = n[3];
+    $('ntot').textContent = stickers.length;
+}
+document.querySelectorAll('.sw').forEach(el => el.style.background = COL[el.dataset.cls]);
 function drawRegistry(ctx, pos, r, lw = 1) {   // lw scales the line widths
     const byId = new Map(stickers.map(s => [s.id, s]));
     ctx.beginPath();
@@ -435,11 +451,12 @@ view.addEventListener('click', e => {
 $('chess').onclick = startChess;
 $('cal').onclick = () => { stopChess(); setH(null); calibrating = true; calPts = []; $('status').textContent = 'Click the TL (top-left) corner dot, then TR, BR, BL.'; };
 $('reset').onclick = () => { stopChess(); calibrating = false; calPts = []; setH(null); };
-$('clear').onclick = () => { stickers = []; lines = []; cands = []; nextId = 1; };
+$('clear').onclick = () => { stickers = []; lines = []; cands = []; nextId = 1; updateCounts(); };
 $('aspect').onchange = () => { if (calPts.length === 4) { sync(); H = findHomography([[0, 0], [RW, 0], [RW, RH], [0, RH]], calPts); Hinv = H && inv(H); } };
 $('wallwin').onclick = openWallWindow;
 $('copy').onclick = () => {
-    const txt = JSON.stringify({ space: H ? 'wall (0..1)' : 'camera (0..1)', stickers: stickers.map(s => ({ id: s.id, color: ['', 'blue', 'pink', 'yellow'][s.cls], x: +s.n[0].toFixed(4), y: +s.n[1].toFixed(4) })), lines }, null, 1);
+    const n = countPerColour();
+    const txt = JSON.stringify({ space: H ? 'wall (0..1)' : 'camera (0..1)', counts: { blue: n[1], pink: n[2], yellow: n[3], total: stickers.length }, stickers: stickers.map(s => ({ id: s.id, color: ['', 'blue', 'pink', 'yellow'][s.cls], x: +s.n[0].toFixed(4), y: +s.n[1].toFixed(4) })), lines }, null, 1);
     (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => $('status').textContent = 'Copied.', () => prompt('Copy:', txt));
 };
 
