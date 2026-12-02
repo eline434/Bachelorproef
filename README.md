@@ -2,7 +2,7 @@
 
 Browser prototype for my bachelor thesis. A webcam films a wall with coloured sticker dots.
 The app flattens the wall with a **homography** (wall seen straight-on), detects the stickers
-(blue, pink, yellow), and draws **permanent lines** between them. Anything that moves, such as
+(blue, pink, yellow), and connects them with lines. Anything that moves, such as
 pupils or hands, is ignored because a dot has to stay still for a while before it counts as a sticker.
 
 No build step, no dependencies: plain HTML, CSS and JavaScript.
@@ -32,8 +32,8 @@ No build step, no dependencies: plain HTML, CSS and JavaScript.
    - **Calibrate wall (4 corners)**: click the top-left, top-right, bottom-right and bottom-left
      corner dot in the camera view. Clicks snap to the nearest detected dot.
 3. Place stickers on the wall. Once a dot has stayed still for the time set in *Hold still for (s)*,
-   it becomes a permanent sticker and is connected to other stickers (nearest stickers, all
-   stickers within a distance, or nothing).
+   it becomes a permanent sticker. After every new sticker, the lines are recalculated
+   (see *Lines* below).
 4. Below the status line, a counter shows how many confirmed stickers there are per colour
    (blue, pink, yellow) and in total. Candidates that are still being checked are not counted.
 5. **Copy** exports the stickers, lines and counts per colour as JSON (coordinates 0..1 in wall space).
@@ -51,6 +51,17 @@ The sliders set colour strength, minimum and maximum dot size, and hold time.
 | `COLOURS.<name>.tolerance` | How far the hue may deviate, in degrees |
 | `COLOURS.<name>.minBright` | Minimum brightness 0..1 |
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
+| `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
+
+### Lines
+
+`calculateConnections()` recalculates all lines whenever a sticker is added:
+1. Make every pair of stickers and sort the pairs from short to long distance (in wall pixels).
+2. Walk through the pairs and connect a pair when **both** stickers have fewer than `LINES.max`
+   lines and **at least one** has fewer than `LINES.min`.
+
+Short connections always go first, so stickers connect to their near neighbours. Because the whole
+set is recalculated, an existing line can move when a new sticker lands closer.
 
 ## Architecture
 
@@ -83,7 +94,8 @@ webcam ──► camera canvas (#view)
 | Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
 | Coordinate spaces | `toPx`, `fromPx`, `spc`, `setH` | Convert between normalised wall coordinates (0..1) and pixels; recalibrating keeps stickers in place |
 | Detection | `detect` | Finds coloured blobs and keeps only round ones (aspect ratio + fill ≈ π/4) |
-| Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker; new stickers get lines according to the selected mode |
+| Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
+| Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | Chessboard calibration | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid`, `startChess`, `finishChess` | Adaptive threshold → square blobs → grid walk → point pairs → homography |
 | Manual calibration | click handler on `#view` | Four corner clicks → homography |
 | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector (chessboard, stickers and lines) |

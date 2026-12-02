@@ -10,8 +10,8 @@
 
 <body>
     <h1>Dot wall homography</h1>
-    <p class="sub">Finds sticker dots on the wall, flattens the wall with a homography, and draws permanent lines
-        between stickers. Ignores anything that moves, such as pupils.</p>
+    <p class="sub">Finds sticker dots on the wall, flattens the wall with a homography, and connects
+        nearby stickers with lines. Ignores anything that moves, such as pupils.</p>
 
     <div class="bar">
         <button class="main" id="start">Start webcam</button>
@@ -26,13 +26,6 @@
         <label>Min dot size<input type="range" id="amin" min="2" max="200" value="8"></label>
         <label>Max dot size<input type="range" id="amax" min="20" max="2000" value="400"></label>
         <label>Hold still for (s)<input type="range" id="hold" min="0.3" max="5" step="0.1" value="1.5"></label>
-        <label>New sticker connects to<select id="mode">
-                <option value="nearest">its nearest stickers</option>
-                <option value="radius">all stickers within distance</option>
-                <option value="none">nothing</option>
-            </select></label>
-        <label>How many nearest<input type="range" id="knn" min="1" max="6" value="3"></label>
-        <label>Distance<input type="range" id="rad" min="2" max="60" value="25"></label>
         <label>Wall width / height<input type="number" id="aspect" value="1.5" step="0.05" min="0.3" max="5"
                 style="width:80px"></label>
         <button id="copy">Copy stickers and lines (JSON)</button>

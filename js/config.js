@@ -14,3 +14,8 @@ const COLOURS = {
    (that is how the board's orientation is found). More squares = more points = more accurate,
    as long as the camera can still see each square clearly. */
 const CHESS = { cols: 15, rows: 9 };
+
+/* ---------- LINES BETWEEN STICKERS ----------
+   min = every sticker gets at least this many lines (if there are enough stickers)
+   max = no sticker ever gets more than this many lines */
+const LINES = { min: 2, max: 3 };

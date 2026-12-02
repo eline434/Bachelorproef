@@ -128,18 +128,40 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
     return out;
 }
 
-/* ---------- permanent registry: candidates become stickers, stickers create lines once ----------
+/* ---------- registry: candidates become stickers ----------
    Everything here works in WALL pixels (the straight-on view, RW x RH). Only runs when calibrated. */
 function addSticker(p, cls) {
     const s = { id: nextId++, n: [p[0] / RW, p[1] / RH], cls };
-    const mode = $('mode').value;
-    if (mode !== 'none' && stickers.length) {
-        const a = spc(s.n), d = stickers.map(o => { const b = spc(o.n); return Math.hypot(a[0] - b[0], a[1] - b[1]); });
-        if (mode === 'nearest') d.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]).slice(0, +$('knn').value).forEach(([, i]) => lines.push([stickers[i].id, s.id]));
-        else { const lim = (+$('rad').value / 100) * (H ? RW : VW); d.forEach((v, i) => { if (v < lim) lines.push([stickers[i].id, s.id]); }); }
-    }
     stickers.push(s);
+    lines = calculateConnections();
     updateCounts();
+}
+/* ---------- lines between stickers ----------
+   Recalculated for ALL stickers every time one is added (not per frame).
+   1. make every possible pair of stickers and sort them from short to long
+   2. walk through the pairs: connect a pair when both stickers still have room (< LINES.max)
+      and at least one of them still needs more lines (< LINES.min)
+   Short connections are always chosen first, so the result is a tidy web of near neighbours. */
+function calculateConnections() {
+    const pos = stickers.map(s => spc(s.n));   // wall pixels, so width and height count equally
+    const pairs = [];
+    for (let i = 0; i < stickers.length; i++)
+        for (let j = i + 1; j < stickers.length; j++)
+            pairs.push({ a: i, b: j, dist: Math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]) });
+    pairs.sort((p, q) => p.dist - q.dist);
+
+    const lineCount = new Array(stickers.length).fill(0);
+    const connections = [];
+    pairs.forEach(({ a, b }) => {
+        const bothHaveRoom = lineCount[a] < LINES.max && lineCount[b] < LINES.max;
+        const oneNeedsMore = lineCount[a] < LINES.min || lineCount[b] < LINES.min;
+        if (bothHaveRoom && oneNeedsMore) {
+            connections.push([stickers[a].id, stickers[b].id]);   // stored as sticker ids
+            lineCount[a]++;
+            lineCount[b]++;
+        }
+    });
+    return connections;
 }
 function track(now) {
     const hold = +$('hold').value * 1000, tol = 0.015 * RW;
@@ -452,7 +474,7 @@ $('chess').onclick = startChess;
 $('cal').onclick = () => { stopChess(); setH(null); calibrating = true; calPts = []; $('status').textContent = 'Click the TL (top-left) corner dot, then TR, BR, BL.'; };
 $('reset').onclick = () => { stopChess(); calibrating = false; calPts = []; setH(null); };
 $('clear').onclick = () => { stickers = []; lines = []; cands = []; nextId = 1; updateCounts(); };
-$('aspect').onchange = () => { if (calPts.length === 4) { sync(); H = findHomography([[0, 0], [RW, 0], [RW, RH], [0, RH]], calPts); Hinv = H && inv(H); } };
+$('aspect').onchange = () => { if (calPts.length === 4) { sync(); H = findHomography([[0, 0], [RW, 0], [RW, RH], [0, RH]], calPts); Hinv = H && inv(H); } lines = calculateConnections(); };
 $('wallwin').onclick = openWallWindow;
 $('copy').onclick = () => {
     const n = countPerColour();
