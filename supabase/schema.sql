@@ -3,7 +3,7 @@
 --
 -- BEFORE RUNNING: create your own user (Authentication → Users → Add user)
 -- and replace YOUR-EMAIL below (one place) with that user's email address.
--- AFTER THIS: run colours.sql (the colours table and the dot_counts view).
+-- AFTER THIS: run dot_counts.sql (the colours with hex, category and count).
 
 -- One row per confirmed sticker. The other project listens to INSERTs on this table.
 create table if not exists public.dots (
@@ -11,7 +11,7 @@ create table if not exists public.dots (
     created_at  timestamptz not null default now(),
     session_id  uuid        not null,          -- one id per page load of tunnel.html
     sticker_id  int         not null,          -- the sticker's id inside that session
-    color       text        not null,          -- a name from the colours table (see colours.sql)
+    color       text        not null,          -- a colour from the dot_counts table (see dot_counts.sql)
     x           real        not null,          -- wall coordinates, 0..1
     y           real        not null
 );

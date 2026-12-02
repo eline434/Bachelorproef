@@ -1,17 +1,20 @@
-/* ---------- STICKER COLOURS (fallback) ----------
-   The colours normally come from the Supabase table "colours" (see supabase/colours.sql).
-   Change them there: the app picks up new or changed colours by itself.
-   The list below is only used when there is no database connection.
-   hex       = the sticker colour
-   tolerance = how far the hue may deviate (in degrees, larger = more forgiving)
-   minBright = minimum brightness 0..1 (higher = ignore darker pixels)
+/* ---------- STICKER COLOURS ----------
+   The colours to recognise (name + hex) come from the Supabase table "dot_counts" (see supabase/dot_counts.sql).
+   Add or change a colour there: the app picks it up by itself.
+   The list below is used for two things:
+   1. fallback colours when there is no database connection
+   2. detection settings per colour name (also for colours from the database):
+      tolerance = how far the hue may deviate (in degrees, larger = more forgiving)
+      minBright = minimum brightness 0..1 (higher = ignore darker pixels)
+   A colour from the database that isn't listed here uses COLOUR_DEFAULTS.
    Detection works on hue, so a colour needs to be clearly coloured: white, grey and black can't be detected. */
 const COLOURS = [
-    { name: 'blue', hex: '#0040FF', category: null, tolerance: 30, minBright: .25 },
-    { name: 'pink', hex: '#FF008A', category: null, tolerance: 23, minBright: .45 },
-    { name: 'yellow', hex: '#D9B900', category: null, tolerance: 23, minBright: .45 },
+    { name: 'blue', hex: '#0040FF', tolerance: 30, minBright: .25 },
+    { name: 'pink', hex: '#FF008A', tolerance: 23, minBright: .45 },
+    { name: 'yellow', hex: '#D9B900', tolerance: 23, minBright: .45 },
 ];
-// How often the app checks the database for changed colours (seconds).
+const COLOUR_DEFAULTS = { tolerance: 25, minBright: .35 };
+// How often the app checks the database for new or changed colours (seconds).
 const COLOUR_REFRESH_S = 10;
 
 /* ---------- CHESSBOARD CALIBRATION ----------

@@ -330,7 +330,7 @@ function finishChess(pairs) {
 }
 
 /* ---------- colours to recognise ----------
-   PALETTE starts with the fallback list in config.js and is replaced by the Supabase "colours" table
+   PALETTE starts with the fallback list in config.js and is replaced by the Supabase "dot_counts" table
    as soon as it loads (and again whenever a colour is added or changed there).
    Stickers remember their colour by NAME, so they keep their colour when the list changes. */
 let PALETTE = [], PAL_BY_NAME = new Map();
@@ -341,7 +341,9 @@ function setPalette(list) {
     PALETTE = list.map(c => {
         const rgb = hexToRgb(c.hex), mx = Math.max(...rgb), mn = Math.min(...rgb);
         // a colour with (almost) no saturation has no usable hue, so it can't be detected
-        return { name: c.name, hex: c.hex, category: c.category ?? null, tolerance: +c.tolerance, minBright: +c.minBright, hue: hueOf(rgb), grey: !mx || (mx - mn) / mx < .2 };
+        // detection settings: from config.js by name, otherwise the defaults
+        const det = { ...COLOUR_DEFAULTS, ...COLOURS.find(k => k.name === c.name) };
+        return { name: c.name, hex: c.hex, category: c.category ?? null, tolerance: +det.tolerance, minBright: +det.minBright, hue: hueOf(rgb), grey: !mx || (mx - mn) / mx < .2 };
     });
     PAL_BY_NAME = new Map(PALETTE.map(c => [c.name, c]));
     buildColourControls();
@@ -444,16 +446,17 @@ function clearDatabase() {
 }
 if (DB) getToken().then(() => dbNote('Logged in to the database.', 2500)).catch(dbError);
 
-// Colours from the "colours" table. Reading is public, so this only needs the publishable key (no login).
-// Checked again every COLOUR_REFRESH_S seconds; the controls are only rebuilt when something changed.
+// Colours from the "dot_counts" table (color, hex, category). Reading is public, so this only needs the
+// publishable key (no login). The app never writes to dot_counts: the database raises count itself
+// for every saved dot. Checked again every COLOUR_REFRESH_S seconds; the controls are only rebuilt when
+// a colour was added or changed (not when only a count changed).
 let paletteJson = '';
 function loadColours() {
     if (!DB_KEY || SECRET_KEY) return;
-    fetch(BASE + '/rest/v1/colours?select=name,hex,category,tolerance,min_bright&active=is.true&order=sort_order.asc,name.asc', { headers: { apikey: DB_KEY } })
+    fetch(BASE + '/rest/v1/dot_counts?select=color,hex,category&order=id.asc', { headers: { apikey: DB_KEY } })
         .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(`${r.status} ${t}`); }))
         .then(rows => {
-            const list = rows.filter(r => /^#[0-9a-f]{6}$/i.test(r.hex))
-                .map(r => ({ name: r.name, hex: r.hex, category: r.category, tolerance: r.tolerance, minBright: r.min_bright }));
+            const list = rows.filter(r => /^#[0-9a-f]{6}$/i.test(r.hex)).map(r => ({ name: r.color, hex: r.hex, category: r.category }));
             const json = JSON.stringify(list);
             if (json === paletteJson) return;
             const first = !paletteJson; paletteJson = json;
