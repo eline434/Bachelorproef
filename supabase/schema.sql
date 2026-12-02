@@ -3,6 +3,7 @@
 --
 -- BEFORE RUNNING: create your own user (Authentication → Users → Add user)
 -- and replace YOUR-EMAIL below (one place) with that user's email address.
+-- AFTER THIS: run colours.sql (the colours table and the dot_counts view).
 
 -- One row per confirmed sticker. The other project listens to INSERTs on this table.
 create table if not exists public.dots (
@@ -10,19 +11,13 @@ create table if not exists public.dots (
     created_at  timestamptz not null default now(),
     session_id  uuid        not null,          -- one id per page load of tunnel.html
     sticker_id  int         not null,          -- the sticker's id inside that session
-    color       text        not null check (color in ('blue', 'pink', 'yellow')),
+    color       text        not null,          -- a name from the colours table (see colours.sql)
     x           real        not null,          -- wall coordinates, 0..1
     y           real        not null
 );
 
--- Totals per colour, calculated from the rows (no separate counter to keep in sync).
-create or replace view public.dot_counts with (security_invoker = on) as
-    select color, count(*)::int as count
-    from public.dots
-    group by color;
-
--- Let the Data API reach the table and the view.
-grant select on public.dots, public.dot_counts to anon, authenticated;
+-- Let the Data API reach the table.
+grant select on public.dots to anon, authenticated;
 grant insert, delete on public.dots to authenticated;
 
 -- Row Level Security: the rules below decide who may do what.

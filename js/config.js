@@ -1,12 +1,18 @@
-/* ---------- STICKER COLOURS: edit here ----------
-   rgb       = the sticker colour (R, G, B from 0 to 255)
+/* ---------- STICKER COLOURS (fallback) ----------
+   The colours normally come from the Supabase table "colours" (see supabase/colours.sql).
+   Change them there: the app picks up new or changed colours by itself.
+   The list below is only used when there is no database connection.
+   hex       = the sticker colour
    tolerance = how far the hue may deviate (in degrees, larger = more forgiving)
-   minBright = minimum brightness 0..1 (higher = ignore darker pixels) */
-const COLOURS = {
-    blue: { rgb: [0, 64, 255], tolerance: 30, minBright: .25 },
-    pink: { rgb: [255, 0, 138], tolerance: 23, minBright: .45 },
-    yellow: { rgb: [217, 185, 0], tolerance: 23, minBright: .45 },
-};
+   minBright = minimum brightness 0..1 (higher = ignore darker pixels)
+   Detection works on hue, so a colour needs to be clearly coloured: white, grey and black can't be detected. */
+const COLOURS = [
+    { name: 'blue', hex: '#0040FF', category: null, tolerance: 30, minBright: .25 },
+    { name: 'pink', hex: '#FF008A', category: null, tolerance: 23, minBright: .45 },
+    { name: 'yellow', hex: '#D9B900', category: null, tolerance: 23, minBright: .45 },
+];
+// How often the app checks the database for changed colours (seconds).
+const COLOUR_REFRESH_S = 10;
 
 /* ---------- CHESSBOARD CALIBRATION ----------
    cols x rows = number of squares shown in the wall window during "Calibrate with chessboard".

@@ -6,8 +6,7 @@ function hueOf([r, g, b]) {
     h *= 60; return h < 0 ? h + 360 : h;
 }
 const hueDist = (a, b) => { const x = Math.abs(a - b) % 360; return x > 180 ? 360 - x : x; };
-const HUE_B = hueOf(COLOURS.blue.rgb), HUE_P = hueOf(COLOURS.pink.rgb), HUE_Y = hueOf(COLOURS.yellow.rgb);
-const rgbStr = ([r, g, b]) => `rgb(${r},${g},${b})`;
+const hexToRgb = hex => { const v = parseInt(hex.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
 const video = document.createElement('video'); video.playsInline = true; video.muted = true;
 const view = $('view'), vctx = view.getContext('2d');
 const rect = $('rect'), rctx = rect.getContext('2d');
@@ -79,7 +78,7 @@ function setH(newH) {           // change calibration, keep stickers fixed in th
 
 /* ---------- sticker detection ----------
    src is the image to search in (the rectified wall when calibrated, the raw camera otherwise),
-   sw x sh its size. Returns [x, y, radius, cls] in src pixels.
+   sw x sh its size. Returns [x, y, radius, colour name] in src pixels.
    On the rectified wall stickers are true circles, so the shape check is strict there;
    on the raw (tilted) camera image they look like ovals, so it is loose. */
 const SHAPE = {
@@ -91,8 +90,9 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
     det.width = W; det.height = Ht;
     dctx.drawImage(src, 0, 0, W, Ht);
     const px = dctx.getImageData(0, 0, W, Ht).data;
-    const m = new Uint8Array(W * Ht);   // 0 none, 1 blue, 2 pink, 3 yellow
-    const smin = +$('smin').value / 100, useB = $('cb').checked, useP = $('cp').checked, useY = $('cy').checked;
+    const m = new Uint8Array(W * Ht);   // 0 = none, otherwise 1 + index in PALETTE
+    const smin = +$('smin').value / 100;
+    const act = PALETTE.map((c, i) => ({ ...c, idx: i + 1 })).filter(c => !c.grey && !disabledColours.has(c.name));
     for (let i = 0; i < W * Ht; i++) {
         const r = px[i * 4], gg = px[i * 4 + 1], b = px[i * 4 + 2];
         const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), d = mx - mn;
@@ -100,9 +100,10 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
         let h = mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4;
         h *= 60; if (h < 0) h += 360;
         const v = mx / 255;
-        if (useB && hueDist(h, HUE_B) <= COLOURS.blue.tolerance && v >= COLOURS.blue.minBright) m[i] = 1;
-        else if (useP && hueDist(h, HUE_P) <= COLOURS.pink.tolerance && v >= COLOURS.pink.minBright) m[i] = 2;
-        else if (useY && hueDist(h, HUE_Y) <= COLOURS.yellow.tolerance && v >= COLOURS.yellow.minBright) m[i] = 3;
+        for (let j = 0; j < act.length; j++) {   // first matching colour wins
+            const c = act[j];
+            if (hueDist(h, c.hue) <= c.tolerance && v >= c.minBright) { m[i] = c.idx; break; }
+        }
     }
     const amin = +$('amin').value, amax = +$('amax').value;
     const seen = new Uint8Array(W * Ht), st = new Int32Array(W * Ht), out = [];
@@ -123,15 +124,15 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
         const bw = x1 - x0 + 1, bh = y1 - y0 + 1, asp = bw / bh, fill = a / (bw * bh);
         if (a < amin || a > amax || asp < shape.minAsp || asp > 1 / shape.minAsp || fill < shape.minFill || fill > shape.maxFill) continue;
         const k = sw / W;
-        out.push([(sx / a + .5) * k, (sy / a + .5) * k, Math.sqrt(a / Math.PI) * k, cls]);
+        out.push([(sx / a + .5) * k, (sy / a + .5) * k, Math.sqrt(a / Math.PI) * k, PALETTE[cls - 1].name]);
     }
     return out;
 }
 
 /* ---------- registry: candidates become stickers ----------
    Everything here works in WALL pixels (the straight-on view, RW x RH). Only runs when calibrated. */
-function addSticker(p, cls) {
-    const s = { id: nextId++, n: [p[0] / RW, p[1] / RH], cls };
+function addSticker(p, colour) {
+    const s = { id: nextId++, n: [p[0] / RW, p[1] / RH], colour };
     stickers.push(s);
     lines = calculateConnections();
     updateCounts();
@@ -171,12 +172,12 @@ function track(now) {
     dots.forEach(d => {
         if (stW.some(p => Math.hypot(p[0] - d[0], p[1] - d[1]) < tol * 1.6)) return;   // already a sticker
         let c = cands.find(c => Math.hypot(c.ax - d[0], c.ay - d[1]) < tol);          // anything that moves starts over
-        if (!c) { c = { ax: d[0], ay: d[1], sx: 0, sy: 0, n: 0, t0: now, miss: 0, seen: false, cls: d[3] }; cands.push(c); }
+        if (!c) { c = { ax: d[0], ay: d[1], sx: 0, sy: 0, n: 0, t0: now, miss: 0, seen: false, colour: d[3] }; cands.push(c); }
         c.sx += d[0]; c.sy += d[1]; c.n++; c.miss = 0; c.seen = true;
     });
     cands.forEach(c => { if (!c.seen) c.miss++; });
     cands = cands.filter(c => c.miss <= 8);
-    cands.forEach(c => { if (now - c.t0 >= hold) { addSticker([c.sx / c.n, c.sy / c.n], c.cls); c.done = true; } });
+    cands.forEach(c => { if (now - c.t0 >= hold) { addSticker([c.sx / c.n, c.sy / c.n], c.colour); c.done = true; } });
     cands = cands.filter(c => !c.done);
 }
 
@@ -328,30 +329,66 @@ function finishChess(pairs) {
     $('status').textContent = `Calibrated with the chessboard (${pairs.length} squares).`;
 }
 
-/* ---------- drawing ---------- */
-const COL = { 1: rgbStr(COLOURS.blue.rgb), 2: rgbStr(COLOURS.pink.rgb), 3: rgbStr(COLOURS.yellow.rgb) };
+/* ---------- colours to recognise ----------
+   PALETTE starts with the fallback list in config.js and is replaced by the Supabase "colours" table
+   as soon as it loads (and again whenever a colour is added or changed there).
+   Stickers remember their colour by NAME, so they keep their colour when the list changes. */
+let PALETTE = [], PAL_BY_NAME = new Map();
+const disabledColours = new Set();   // colours unticked in the controls (kept across reloads of the list)
+const colourHex = name => PAL_BY_NAME.get(name)?.hex || '#fff';
+const label = name => name.charAt(0).toUpperCase() + name.slice(1);
+function setPalette(list) {
+    PALETTE = list.map(c => {
+        const rgb = hexToRgb(c.hex), mx = Math.max(...rgb), mn = Math.min(...rgb);
+        // a colour with (almost) no saturation has no usable hue, so it can't be detected
+        return { name: c.name, hex: c.hex, category: c.category ?? null, tolerance: +c.tolerance, minBright: +c.minBright, hue: hueOf(rgb), grey: !mx || (mx - mn) / mx < .2 };
+    });
+    PAL_BY_NAME = new Map(PALETTE.map(c => [c.name, c]));
+    buildColourControls();
+    updateCounts();
+    const grey = PALETTE.filter(c => c.grey).map(c => c.name);
+    if (grey.length) { $('status').textContent = `Can't detect ${grey.join(', ')}: the colour is too grey (white/grey/black has no hue).`; noteUntil = performance.now() + 8000; }
+}
+// One checkbox (in the controls) and one counter (below the status) per colour.
+function buildColourControls() {
+    const toggles = $('colourToggles'); toggles.replaceChildren();
+    const counts = $('counts'); counts.replaceChildren();
+    PALETTE.forEach(c => {
+        const lab = document.createElement('label'); lab.className = 'chk';
+        const box = document.createElement('input'); box.type = 'checkbox'; box.checked = !disabledColours.has(c.name);
+        box.onchange = () => { box.checked ? disabledColours.delete(c.name) : disabledColours.add(c.name); };
+        lab.append(box, ' ' + label(c.name)); toggles.append(lab);
+
+        const chip = document.createElement('span'); chip.className = 'count';
+        const sw = document.createElement('i'); sw.className = 'sw'; sw.style.background = c.hex;
+        const num = document.createElement('b'); num.dataset.colour = c.name; num.textContent = '0';
+        chip.append(sw, label(c.name) + ' ', num); counts.append(chip);
+    });
+    const tot = document.createElement('span'); tot.className = 'count total';
+    const num = document.createElement('b'); num.id = 'ntot'; num.textContent = '0';
+    tot.append('Total ', num); counts.append(tot);
+}
 
 /* ---------- sticker count per colour ----------
-   Only confirmed stickers are counted, not candidates. Updated only when the registry changes,
-   not every frame, so it costs nothing while running. */
+   Only confirmed stickers are counted, not candidates. Updated only when the registry or the colour list
+   changes, not every frame, so it costs nothing while running. */
 const countPerColour = () => {
-    const n = { 1: 0, 2: 0, 3: 0 };
-    stickers.forEach(s => n[s.cls]++);
+    const n = Object.fromEntries(PALETTE.map(c => [c.name, 0]));
+    stickers.forEach(s => n[s.colour] = (n[s.colour] || 0) + 1);
     return n;
 };
 function updateCounts() {
     const n = countPerColour();
-    $('n1').textContent = n[1]; $('n2').textContent = n[2]; $('n3').textContent = n[3];
-    $('ntot').textContent = stickers.length;
+    $('counts').querySelectorAll('b[data-colour]').forEach(el => el.textContent = n[el.dataset.colour] || 0);
+    if ($('ntot')) $('ntot').textContent = stickers.length;
 }
-document.querySelectorAll('.sw').forEach(el => el.style.background = COL[el.dataset.cls]);
+setPalette(COLOURS);
 
 /* ---------- Supabase: one row per confirmed sticker ----------
    Settings come from js/supabase.local.js (not committed). Without it, nothing is saved.
    Reading is public (the website uses the publishable key). Writing (insert/delete) is only allowed
    for your own Supabase user, so this app logs in with the email + password from supabase.local.js.
    All requests run in the background, so they never block the frame loop. */
-const COLOUR_NAME = ['', 'blue', 'pink', 'yellow'];
 const SESSION_ID = crypto.randomUUID();
 const filled = v => !!v && !v.startsWith('YOUR-');
 const CFG = typeof SUPABASE !== 'undefined' ? SUPABASE : {};
@@ -393,7 +430,7 @@ const dbError = err => dbNote('Database error: ' + err.message, 6000);
 
 function saveSticker(s) {
     if (!DB) return;
-    dbRequest('', { method: 'POST', body: JSON.stringify({ session_id: SESSION_ID, sticker_id: s.id, color: COLOUR_NAME[s.cls], x: s.n[0], y: s.n[1] }) })
+    dbRequest('', { method: 'POST', body: JSON.stringify({ session_id: SESSION_ID, sticker_id: s.id, color: s.colour, x: s.n[0], y: s.n[1] }) })
         .then(rows => { if (!rows.length) throw new Error('row was not saved (check the insert policy)'); })
         .catch(dbError);
 }
@@ -406,6 +443,27 @@ function clearDatabase() {
         .catch(dbError);
 }
 if (DB) getToken().then(() => dbNote('Logged in to the database.', 2500)).catch(dbError);
+
+// Colours from the "colours" table. Reading is public, so this only needs the publishable key (no login).
+// Checked again every COLOUR_REFRESH_S seconds; the controls are only rebuilt when something changed.
+let paletteJson = '';
+function loadColours() {
+    if (!DB_KEY || SECRET_KEY) return;
+    fetch(BASE + '/rest/v1/colours?select=name,hex,category,tolerance,min_bright&active=is.true&order=sort_order.asc,name.asc', { headers: { apikey: DB_KEY } })
+        .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(`${r.status} ${t}`); }))
+        .then(rows => {
+            const list = rows.filter(r => /^#[0-9a-f]{6}$/i.test(r.hex))
+                .map(r => ({ name: r.name, hex: r.hex, category: r.category, tolerance: r.tolerance, minBright: r.min_bright }));
+            const json = JSON.stringify(list);
+            if (json === paletteJson) return;
+            const first = !paletteJson; paletteJson = json;
+            setPalette(list);
+            dbNote((first ? 'Colours loaded from the database: ' : 'Colours updated: ') + list.map(c => c.name).join(', '), 3000);
+        })
+        .catch(err => dbNote('Could not load colours (using config.js): ' + err.message, 6000));
+}
+loadColours();
+if (DB_KEY && !SECRET_KEY) setInterval(loadColours, COLOUR_REFRESH_S * 1000);
 function drawRegistry(ctx, pos, r, lw = 1) {   // lw scales the line widths
     const byId = new Map(stickers.map(s => [s.id, s]));
     ctx.beginPath();
@@ -414,7 +472,7 @@ function drawRegistry(ctx, pos, r, lw = 1) {   // lw scales the line widths
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * lw; ctx.stroke();
     stickers.forEach(s => {
         const p = pos(s.n); ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7);
-        ctx.fillStyle = COL[s.cls] || '#fff'; ctx.fill(); ctx.lineWidth = 2 * lw; ctx.strokeStyle = '#fff'; ctx.stroke();
+        ctx.fillStyle = colourHex(s.colour); ctx.fill(); ctx.lineWidth = 2 * lw; ctx.strokeStyle = '#fff'; ctx.stroke();
     });
 }
 
@@ -540,7 +598,7 @@ $('aspect').onchange = () => { if (calPts.length === 4) { sync(); H = findHomogr
 $('wallwin').onclick = openWallWindow;
 $('copy').onclick = () => {
     const n = countPerColour();
-    const txt = JSON.stringify({ space: H ? 'wall (0..1)' : 'camera (0..1)', counts: { blue: n[1], pink: n[2], yellow: n[3], total: stickers.length }, stickers: stickers.map(s => ({ id: s.id, color: COLOUR_NAME[s.cls], x: +s.n[0].toFixed(4), y: +s.n[1].toFixed(4) })), lines }, null, 1);
+    const txt = JSON.stringify({ space: H ? 'wall (0..1)' : 'camera (0..1)', counts: { ...n, total: stickers.length }, stickers: stickers.map(s => ({ id: s.id, color: s.colour, x: +s.n[0].toFixed(4), y: +s.n[1].toFixed(4) })), lines }, null, 1);
     (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => $('status').textContent = 'Copied.', () => prompt('Copy:', txt));
 };
 
