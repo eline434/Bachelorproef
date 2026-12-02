@@ -406,19 +406,22 @@ function clearDatabase() {
         .catch(dbError);
 }
 if (DB) getToken().then(() => dbNote('Logged in to the database.', 2500)).catch(dbError);
-function drawRegistry(ctx, pos, r, lw = 1) {   // lw scales the line widths
+// lw scales the line widths. showDots = false draws only the lines (used for the projector,
+// where the real stickers are already on the wall, so drawn dots would cover them).
+function drawRegistry(ctx, pos, r, lw = 1, showDots = true) {
     const byId = new Map(stickers.map(s => [s.id, s]));
     ctx.beginPath();
     lines.forEach(([a, b]) => { const A = pos(byId.get(a).n), B = pos(byId.get(b).n); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); });
     ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 5 * lw; ctx.stroke();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * lw; ctx.stroke();
+    if (!showDots) return;
     stickers.forEach(s => {
         const p = pos(s.n); ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7);
         ctx.fillStyle = COL[s.cls] || '#fff'; ctx.fill(); ctx.lineWidth = 2 * lw; ctx.strokeStyle = '#fff'; ctx.stroke();
     });
 }
 
-/* ---------- wall window (for a 2nd screen): only stickers and lines ---------- */
+/* ---------- wall window (for a 2nd screen / projector): only the lines, no dots ---------- */
 let wallWin = null, wallCtx = null;
 function openWallWindow() {
     if (wallWin && !wallWin.closed) { wallWin.focus(); return; }
@@ -450,7 +453,7 @@ function drawWallWindow() {
         if (+$('aspect').value !== a) { $('aspect').value = a; chessT0 = performance.now(); }   // window resized: wait for the new board
         drawChess(wallCtx, ox, oy, s); return;
     }
-    drawRegistry(wallCtx, n => [ox + n[0] * ww * s, oy + n[1] * wh * s], 5 * s, s);
+    drawRegistry(wallCtx, n => [ox + n[0] * ww * s, oy + n[1] * wh * s], 5 * s, s, false);
 }
 function frame() {
     requestAnimationFrame(frame);

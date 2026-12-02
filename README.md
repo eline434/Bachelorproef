@@ -134,7 +134,7 @@ webcam ──► camera canvas (#view)
 | Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | Chessboard calibration | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid`, `startChess`, `finishChess` | Adaptive threshold → square blobs → grid walk → point pairs → homography |
 | Manual calibration | click handler on `#view` | Four corner clicks → homography |
-| Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector (chessboard, stickers and lines) |
+| Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector: the chessboard, then only the lines (no dots, the real stickers are already on the wall) |
 | Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
 | Database | `getToken`, `dbRequest`, `saveSticker`, `clearDatabase` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), empties the table on clear |
 | Counting | `countPerColour`, `updateCounts` | Counts confirmed stickers per colour; only updated when the registry changes, not every frame |
