@@ -17,5 +17,6 @@ const CHESS = { cols: 15, rows: 9 };
 
 /* ---------- LINES BETWEEN STICKERS ----------
    min = every sticker gets at least this many lines (if there are enough stickers)
-   max = no sticker ever gets more than this many lines */
-const LINES = { min: 2, max: 7 };
+   max = no sticker ever gets more than this many lines
+   growMs = how long a new line takes to grow from one sticker to the other (milliseconds, 0 = no animation) */
+const LINES = { min: 2, max: 7, growMs: 600 };

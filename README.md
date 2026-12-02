@@ -84,6 +84,7 @@ supabase.channel('dots')
 | `COLOURS.<name>.minBright` | Minimum brightness 0..1 |
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
+| `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
 
 ### Lines
 
@@ -94,6 +95,10 @@ supabase.channel('dots')
 
 Short connections always go first, so stickers connect to their near neighbours. Because the whole
 set is recalculated, an existing line can move when a new sticker lands closer.
+
+New lines grow in from the older sticker to the newer one (`setLines()` remembers when each line
+appeared; `drawRegistry()` draws it partly until `LINES.growMs` has passed). Lines that already
+existed are not animated again.
 
 ## Architecture
 
