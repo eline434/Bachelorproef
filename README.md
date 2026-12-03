@@ -38,7 +38,10 @@ No build step, no dependencies: plain HTML, CSS and JavaScript.
    (blue, pink, yellow) and in total. Candidates that are still being checked are not counted.
 5. **Copy** exports the stickers, lines and counts per colour as JSON (coordinates 0..1 in wall space).
 
-The sliders set colour strength, minimum and maximum dot size, and hold time.
+The sliders set colour strength, minimum and maximum dot size, minimum contrast with the wall, and hold time.
+Tick **Show rejected** to see red crosses on spots that looked like a dot but were filtered out
+(handy for tuning *Min contrast with wall*: raise it when false dots appear, lower it when real
+stickers are missed).
 **Un-calibrate** and **Clear stickers and lines** reset the state.
 
 ## Database (Supabase, optional)
@@ -93,6 +96,20 @@ supabase.channel('dots')
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
 | `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
 
+### False dots
+
+A coloured wall (for example lit by the projector) can make patches of wall look like stickers.
+`detect()` therefore checks three things:
+1. **Pixel vs. local wall:** a pixel only counts when its colour clearly differs from the average
+   colour of the wall around it (`PIXEL_CONTRAST` × *Min contrast with wall*, computed with integral
+   images). This also keeps a blue sticker from merging with a wall in blue light.
+2. **Shape:** the blob has to be round (width/height ratio, fill ≈ π/4) and within the size limits.
+3. **Ring around the blob:** a ring of wall around the blob is sampled. The blob is rejected when
+   more than 20 % of that ring has the same colour, or when the blob's average colour differs from the
+   ring's average by less than *Min contrast with wall*.
+
+On top of that, a dot must stay still for *Hold still for (s)* before it becomes a sticker.
+
 ### Lines
 
 `calculateConnections()` recalculates all lines whenever a sticker is added:
@@ -143,7 +160,7 @@ webcam ──► camera canvas (#view)
 | Colour list | `setPalette`, `buildColourControls`, `loadColours` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a counter per colour |
 | Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
 | Coordinate spaces | `toPx`, `fromPx`, `spc`, `setH` | Convert between normalised wall coordinates (0..1) and pixels; recalibrating keeps stickers in place |
-| Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4) |
+| Detection | `detect` | Finds blobs in any active colour and keeps only real dots (see *False dots* below) |
 | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
 | Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | Chessboard calibration | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid`, `startChess`, `finishChess` | Adaptive threshold → square blobs → grid walk → point pairs → homography |

@@ -14,7 +14,7 @@ const det = document.createElement('canvas'), dctx = det.getContext('2d', { will
 const full = document.createElement('canvas'), fctx = full.getContext('2d', { willReadFrequently: true });
 
 let H = null, Hinv = null, calPts = [], calibrating = false;
-let dots = [];
+let dots = [], rejected = [];   // rejected = blobs that looked like a dot but failed the contrast check
 let stickers = [], lines = [], cands = [], nextId = 1;   // permanent registry
 let VW = 640, VH = 360, RW = 480, RH = 320;
 
@@ -80,7 +80,16 @@ function setH(newH) {           // change calibration, keep stickers fixed in th
    src is the image to search in (the rectified wall when calibrated, the raw camera otherwise),
    sw x sh its size. Returns [x, y, radius, colour name] in src pixels.
    On the rectified wall stickers are true circles, so the shape check is strict there;
-   on the raw (tilted) camera image they look like ovals, so it is loose. */
+   on the raw (tilted) camera image they look like ovals, so it is loose.
+   Contrast check (against false dots on a coloured wall, e.g. projector light): a real sticker stands out
+   from the wall right around it. For every blob a ring of wall around it is sampled. The blob is rejected
+   when (1) part of that ring has the same colour class (the blob is part of a larger coloured area), or
+   (2) the average colour of the blob is too close to the average colour of the ring. */
+const RING = { inner: 1.6, outer: 2.6, maxSame: .2, minSamples: 8 };   // ring radii in blob radii
+// Before that, each PIXEL must already differ from the average wall colour around it by
+// PIXEL_CONTRAST x "Min contrast with wall". This keeps a real sticker from merging with a wall
+// that is lit in almost the same colour (e.g. a blue sticker under blue projector light).
+const PIXEL_CONTRAST = .6;
 const SHAPE = {
     wall: { minAsp: .8, minFill: .65, maxFill: .9 },
     camera: { minAsp: .6, minFill: .5, maxFill: 1 },
@@ -91,12 +100,32 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
     dctx.drawImage(src, 0, 0, W, Ht);
     const px = dctx.getImageData(0, 0, W, Ht).data;
     const m = new Uint8Array(W * Ht);   // 0 = none, otherwise 1 + index in PALETTE
-    const smin = +$('smin').value / 100;
+    const smin = +$('smin').value / 100, amax = +$('amax').value, cmin = +$('cmin').value;
     const act = PALETTE.map((c, i) => ({ ...c, idx: i + 1 })).filter(c => !c.grey && !disabledColours.has(c.name));
+    // local wall colour: average colour in a square window around each pixel (via integral images, so it is cheap).
+    // The window is a few times larger than the biggest allowed dot, so the average is mostly wall.
+    const hw = Math.max(8, Math.round(3 * Math.sqrt(amax / Math.PI))), W1 = W + 1;
+    const ir = new Int32Array(W1 * (Ht + 1)), ig = new Int32Array(W1 * (Ht + 1)), ib = new Int32Array(W1 * (Ht + 1));
+    for (let y = 0; y < Ht; y++) {
+        let cr = 0, cg = 0, cb = 0;
+        for (let x = 0; x < W; x++) {
+            const q = (y * W + x) * 4, o = (y + 1) * W1 + x + 1;
+            cr += px[q]; cg += px[q + 1]; cb += px[q + 2];
+            ir[o] = ir[o - W1] + cr; ig[o] = ig[o - W1] + cg; ib[o] = ib[o - W1] + cb;
+        }
+    }
+    const pxMin = cmin * PIXEL_CONTRAST, pxMin2 = pxMin * pxMin;
     for (let i = 0; i < W * Ht; i++) {
         const r = px[i * 4], gg = px[i * 4 + 1], b = px[i * 4 + 2];
         const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), d = mx - mn;
         if (!d || d / mx < smin) continue;
+        if (pxMin > 0) {   // a pixel only counts when it clearly differs from the wall around it
+            const x = i % W, y = (i / W) | 0;
+            const xa = Math.max(0, x - hw), xb = Math.min(W, x + hw + 1), ya = Math.max(0, y - hw), yb = Math.min(Ht, y + hw + 1);
+            const A = ya * W1 + xa, B = ya * W1 + xb, C = yb * W1 + xa, D = yb * W1 + xb, cnt = (xb - xa) * (yb - ya);
+            const dr = r - (ir[D] - ir[B] - ir[C] + ir[A]) / cnt, dg = gg - (ig[D] - ig[B] - ig[C] + ig[A]) / cnt, db = b - (ib[D] - ib[B] - ib[C] + ib[A]) / cnt;
+            if (dr * dr + dg * dg + db * db < pxMin2) continue;
+        }
         let h = mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4;
         h *= 60; if (h < 0) h += 360;
         const v = mx / 255;
@@ -105,15 +134,15 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
             if (hueDist(h, c.hue) <= c.tolerance && v >= c.minBright) { m[i] = c.idx; break; }
         }
     }
-    const amin = +$('amin').value, amax = +$('amax').value;
-    const seen = new Uint8Array(W * Ht), st = new Int32Array(W * Ht), out = [];
+    const amin = +$('amin').value;
+    const seen = new Uint8Array(W * Ht), st = new Int32Array(W * Ht), out = [], rej = [];
     for (let s = 0; s < W * Ht; s++) {
         if (!m[s] || seen[s]) continue;
         const cls = m[s]; let sp = 0; st[sp++] = s; seen[s] = 1;
-        let a = 0, sx = 0, sy = 0, x0 = W, x1 = 0, y0 = Ht, y1 = 0;
+        let a = 0, sx = 0, sy = 0, sr = 0, sg = 0, sb = 0, x0 = W, x1 = 0, y0 = Ht, y1 = 0;
         while (sp) {
             const i = st[--sp], x = i % W, y = (i / W) | 0;
-            a++; sx += x; sy += y;
+            a++; sx += x; sy += y; sr += px[i * 4]; sg += px[i * 4 + 1]; sb += px[i * 4 + 2];
             if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
             if (x > 0 && m[i - 1] === cls && !seen[i - 1]) { seen[i - 1] = 1; st[sp++] = i - 1; }
             if (x < W - 1 && m[i + 1] === cls && !seen[i + 1]) { seen[i + 1] = 1; st[sp++] = i + 1; }
@@ -123,9 +152,24 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
         // circle check: width/height ratio and how much of the bounding box is filled (a perfect circle fills π/4 ≈ 0.785)
         const bw = x1 - x0 + 1, bh = y1 - y0 + 1, asp = bw / bh, fill = a / (bw * bh);
         if (a < amin || a > amax || asp < shape.minAsp || asp > 1 / shape.minAsp || fill < shape.minFill || fill > shape.maxFill) continue;
-        const k = sw / W;
-        out.push([(sx / a + .5) * k, (sy / a + .5) * k, Math.sqrt(a / Math.PI) * k, PALETTE[cls - 1].name]);
+        const k = sw / W, cx = sx / a, cy = sy / a, R = Math.sqrt(a / Math.PI);
+        // contrast check: sample the ring of wall around the blob
+        const rIn = R * RING.inner + 1, rOut = R * RING.outer + 2, rIn2 = rIn * rIn, rOut2 = rOut * rOut;
+        let n = 0, same = 0, rr = 0, rg = 0, rb = 0;
+        for (let y = Math.max(0, Math.floor(cy - rOut)); y <= Math.min(Ht - 1, cy + rOut); y++)
+            for (let x = Math.max(0, Math.floor(cx - rOut)); x <= Math.min(W - 1, cx + rOut); x++) {
+                const d2 = (x - cx) ** 2 + (y - cy) ** 2;
+                if (d2 < rIn2 || d2 > rOut2) continue;
+                const j = y * W + x; n++;
+                if (m[j] === cls) same++;
+                rr += px[j * 4]; rg += px[j * 4 + 1]; rb += px[j * 4 + 2];
+            }
+        const contrast = n ? Math.hypot(sr / a - rr / n, sg / a - rg / n, sb / a - rb / n) : 0;
+        const dot = [(cx + .5) * k, (cy + .5) * k, R * k, PALETTE[cls - 1].name];
+        if (n < RING.minSamples || same / n > RING.maxSame || contrast < cmin) { rej.push(dot); continue; }
+        out.push(dot);
     }
+    rejected = rej;
     return out;
 }
 
@@ -244,10 +288,10 @@ function findChess(rad) {
     for (let s0 = 0; s0 < N; s0++) {
         if (!m[s0] || seen[s0]) continue;
         let sp = 0; st[sp++] = s0; seen[s0] = 1;
-        let a = 0, sx = 0, sy = 0, x0 = W, x1 = 0, y0 = Ht, y1 = 0;
+        let a = 0, sx = 0, sy = 0, sr = 0, sg = 0, sb = 0, x0 = W, x1 = 0, y0 = Ht, y1 = 0;
         while (sp) {
             const i = st[--sp], x = i % W, y = (i / W) | 0;
-            a++; sx += x; sy += y;
+            a++; sx += x; sy += y; sr += px[i * 4]; sg += px[i * 4 + 1]; sb += px[i * 4 + 2];
             if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
             for (const j of [i - 1, i + 1, i - W, i + W]) if (m[j] && !seen[j]) { seen[j] = 1; st[sp++] = j; }
         }
@@ -589,6 +633,12 @@ function frame() {
             const x = c.sx / c.n, y = c.sy / c.n;
             rctx.beginPath(); rctx.arc(x, y, 9, -Math.PI / 2, -Math.PI / 2 + Math.min(1, age / hold) * 2 * Math.PI); rctx.stroke();
         });
+        // red crosses: blobs that were round enough but rejected by the contrast check (for tuning)
+        if ($('showrej').checked) {
+            rctx.strokeStyle = '#ff2a2a'; rctx.lineWidth = 2; rctx.beginPath();
+            rejected.forEach(([x, y]) => { rctx.moveTo(x - 5, y - 5); rctx.lineTo(x + 5, y + 5); rctx.moveTo(x + 5, y - 5); rctx.lineTo(x - 5, y + 5); });
+            rctx.stroke();
+        }
     } else { rctx.fillStyle = '#111'; rctx.fillRect(0, 0, rect.width, rect.height); }
     drawWallWindow();
     if (!calibrating && !chessOn && now > noteUntil) {
