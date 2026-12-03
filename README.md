@@ -92,7 +92,7 @@ supabase.channel('dots')
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
 | `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
-| `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart), how long (`showMs`), and how it looks (`glow`, `glowSize`, `fill`, `colour`) |
+| `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart), how long (`showMs`), and how it looks (`glow`, `glowSize`, `fill`, `colour`), with a separate look for the wall window in `SHAPES.wall` |
 
 ### Lines
 

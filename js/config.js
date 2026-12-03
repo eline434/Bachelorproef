@@ -39,5 +39,11 @@ const LINES = { min: 2, max: 7, growMs: 600 };
    glow = brightness of the glow along the inside of the edges (0..1)
    glowSize = how far the glow reaches into the shape (part of the distance from the middle to the nearest edge)
    fill = brightness of the soft light filling the whole shape (0..1, 0 = only the edge glow)
-   colour = colour of the light */
-const SHAPES = { minGapS: 4, maxGapS: 10, showMs: 3000, glow: .8, glowSize: .7, fill: .12, colour: '#ffffff' };
+   colour = colour of the light
+   wall = different look for the wall window (projector). Anything listed here replaces the value above
+          for the wall window only; anything left out stays the same as on the screen views. */
+const SHAPES = {
+    minGapS: 4, maxGapS: 10, showMs: 3000,
+    glow: .8, glowSize: .7, fill: .12, colour: '#ffffff',
+    wall: { glow: .5, glowSize: .5, fill: .05 },
+};

@@ -232,31 +232,36 @@ function updateShapes(now) {
 // Draws the lit shape: only its inside lights up, fading in and out (sine curve). The lines stay as they are.
 // The light is an inner glow: bright along the edges, fading softly towards the middle, on top of a faint fill.
 // Everything is clipped to the shape, so no light spills outside it.
-function drawShape(ctx, pos) {
+// look = { glow, glowSize, fill, colour }: SHAPES for the screen views, SHAPES + SHAPES.wall for the wall window.
+function drawShape(ctx, pos, look) {
     if (!litShape) return;
     const byId = new Map(stickers.map(s => [s.id, s]));
     if (!litShape.ids.every(id => byId.has(id))) return;
     const k = Math.sin(Math.PI * Math.min(1, (performance.now() - litShape.t0) / SHAPES.showMs));
     if (k <= 0) return;
     const P = litShape.ids.map(id => pos(byId.get(id).n));
-    const [r, g, b] = hexToRgb(SHAPES.colour);
+    const [r, g, b] = hexToRgb(look.colour);
     // size of the glow: a part of the distance from the shape's middle to its nearest edge
     const cx = P.reduce((t, p) => t + p[0], 0) / P.length, cy = P.reduce((t, p) => t + p[1], 0) / P.length;
     const inner = Math.min(...P.map((p, i) => distToSegment([cx, cy], p, P[(i + 1) % P.length])));
-    const blur = Math.max(2, inner * SHAPES.glowSize);
+    const reach = Math.max(2, inner * look.glowSize);
     const outline = () => { ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); };
     ctx.save();
     outline(); ctx.clip();
     ctx.globalCompositeOperation = 'lighter';   // add light, like a projector does
     // 1. faint fill, a bit brighter in the middle
-    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, inner * 2);
-    grad.addColorStop(0, `rgba(${r},${g},${b},${SHAPES.fill * k})`);
-    grad.addColorStop(1, `rgba(${r},${g},${b},${SHAPES.fill * k * .4})`);
-    ctx.fillStyle = grad; outline(); ctx.fill();
-    // 2. inner glow: a blurred line along the edges (the clip keeps only the inside half)
-    ctx.strokeStyle = ctx.shadowColor = `rgba(${r},${g},${b},${SHAPES.glow * k})`;
-    ctx.shadowBlur = blur; ctx.lineWidth = blur * .5; ctx.lineJoin = 'round';
-    for (let i = 0; i < 2; i++) { outline(); ctx.stroke(); }   // two passes make the glow fuller
+    if (look.fill > 0) {
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, inner * 2);
+        grad.addColorStop(0, `rgba(${r},${g},${b},${look.fill * k})`);
+        grad.addColorStop(1, `rgba(${r},${g},${b},${look.fill * k * .4})`);
+        ctx.fillStyle = grad; outline(); ctx.fill();
+    }
+    // 2. inner glow: many thin layers along the edges, from wide and faint to narrow. They add up to a smooth
+    //    gradient that is brightest at the edge (the clip keeps only the inside half). Unlike a canvas shadow blur,
+    //    this looks the same on a small screen view and on a large projector window.
+    const layers = 12;
+    ctx.strokeStyle = `rgba(${r},${g},${b},${look.glow * k / layers * 2.2})`; ctx.lineJoin = 'round';
+    for (let i = layers; i > 0; i--) { ctx.lineWidth = 2 * reach * (i / layers) ** 1.6; outline(); ctx.stroke(); }
     ctx.restore();
 }
 // shortest distance from point p to the segment a-b
@@ -569,9 +574,10 @@ loadColours();
 if (DB_KEY && !SECRET_KEY) setInterval(loadColours, COLOUR_REFRESH_S * 1000);
 // lw scales the line widths. showDots = false draws only the lines (used for the projector,
 // where the real stickers are already on the wall, so drawn dots would cover them).
-function drawRegistry(ctx, pos, r, lw = 1, showDots = true) {
+// look = how a lit shape looks (the wall window passes its own settings, see SHAPES.wall).
+function drawRegistry(ctx, pos, r, lw = 1, showDots = true, look = SHAPES) {
     const byId = new Map(stickers.map(s => [s.id, s]));
-    drawShape(ctx, pos);   // lit shape first, so the lines are drawn on top of it
+    drawShape(ctx, pos, look);   // lit shape first, so the lines are drawn on top of it
     ctx.beginPath();
     const now = performance.now();
     lines.forEach(l => {
@@ -622,7 +628,7 @@ function drawWallWindow() {
         if (+$('aspect').value !== a) { $('aspect').value = a; chessT0 = performance.now(); }   // window resized: wait for the new board
         drawChess(wallCtx, ox, oy, s); return;
     }
-    drawRegistry(wallCtx, n => [ox + n[0] * ww * s, oy + n[1] * wh * s], 5 * s, s, false);
+    drawRegistry(wallCtx, n => [ox + n[0] * ww * s, oy + n[1] * wh * s], 5 * s, s, false, { ...SHAPES, ...SHAPES.wall });
 }
 function frame() {
     requestAnimationFrame(frame);
