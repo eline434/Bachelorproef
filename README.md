@@ -5,7 +5,9 @@ The app flattens the wall with a **homography** (wall seen straight-on), detects
 (blue, pink, yellow), and connects them with lines. Anything that moves, such as
 pupils or hands, is ignored because a dot has to stay still for a while before it counts as a sticker.
 
-No build step, no dependencies: plain HTML, CSS and JavaScript.
+No build step: plain HTML, CSS and JavaScript. The only library is **OpenCV.js 4.10.0** (about 10 MB),
+loaded from docs.opencv.org and used only to recognise the round dots. The first load therefore needs
+an internet connection and takes a few seconds; detection starts once the status says "OpenCV loaded".
 
 ## Installation
 
@@ -38,7 +40,24 @@ No build step, no dependencies: plain HTML, CSS and JavaScript.
    (blue, pink, yellow) and in total. Candidates that are still being checked are not counted.
 5. **Copy** exports the stickers, lines and counts per colour as JSON (coordinates 0..1 in wall space).
 
-The sliders set colour strength, minimum and maximum dot size, and hold time.
+The controls set the recognition method (filled dots or Hough circles), whether the dots are darker
+than the wall, minimum and maximum radius (in wall pixels), roundness, Hough sensitivity, colour
+strength and hold time.
+
+### Dot recognition (OpenCV)
+
+`detect()` works in two steps:
+1. **Recognition (shape only, OpenCV).** The image is turned grey, then:
+   - *Filled dots (contours)*: blur, automatic Otsu threshold, `findContours`, and keep contours that
+     are round enough (`4π·area / perimeter²` ≥ roundness) and about as wide as they are high.
+   - *Circles / rings (Hough)*: `HoughCircles` on the median-blurred grey image.
+2. **Colour (own code).** For each circle the inner 60 % is sampled. If at least half of those pixels
+   are clearly coloured (colour strength), their average hue is matched to the closest active colour
+   from the `dot_counts` table (within its tolerance). A circle without a database colour is dropped,
+   so only real stickers are tracked, counted and saved with the right colour name.
+
+Because recognition looks at brightness, a sticker must be clearly darker (or, with the checkbox off,
+lighter) than the wall. A light sticker such as yellow on a white wall may not be recognised.
 **Un-calibrate** and **Clear stickers and lines** reset the state.
 
 ## Database (Supabase, optional)
@@ -143,7 +162,7 @@ webcam ──► camera canvas (#view)
 | Colour list | `setPalette`, `buildColourControls`, `loadColours` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a counter per colour |
 | Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
 | Coordinate spaces | `toPx`, `fromPx`, `spc`, `setH` | Convert between normalised wall coordinates (0..1) and pixels; recalibrating keeps stickers in place |
-| Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4) |
+| Detection | `detect`, `findDots`, `findHough`, `dotColour` | OpenCV finds round shapes (contours or Hough), then each circle gets the closest database colour or is dropped |
 | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
 | Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | Chessboard calibration | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid`, `startChess`, `finishChess` | Adaptive threshold → square blobs → grid walk → point pairs → homography |

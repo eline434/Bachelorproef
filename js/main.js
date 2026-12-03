@@ -76,57 +76,126 @@ function setH(newH) {           // change calibration, keep stickers fixed in th
     $('hout').textContent = H ? H.reduce((s, v, i) => s + v.toFixed(4).padStart(12) + ((i % 3 === 2) ? '\n' : ''), '') : 'not calibrated';
 }
 
-/* ---------- sticker detection ----------
+/* ---------- sticker detection (OpenCV.js) ----------
    src is the image to search in (the rectified wall when calibrated, the raw camera otherwise),
    sw x sh its size. Returns [x, y, radius, colour name] in src pixels.
+   Two steps:
+   1. RECOGNITION with OpenCV: find round shapes in the grey image, without looking at colour.
+      - "dots" method: blur + automatic (Otsu) threshold + contours, keep contours that are round enough
+      - "hough" method: Hough circle transform (also finds rings and outlines)
+   2. COLOUR: look at the pixels inside each circle and pick the closest colour from the dot_counts table.
+      A circle that doesn't clearly have one of those colours is dropped.
    On the rectified wall stickers are true circles, so the shape check is strict there;
    on the raw (tilted) camera image they look like ovals, so it is loose. */
 const SHAPE = {
-    wall: { minAsp: .8, minFill: .65, maxFill: .9 },
-    camera: { minAsp: .6, minFill: .5, maxFill: 1 },
+    wall: { roundLoss: 0, minAsp: .75 },
+    camera: { roundLoss: .2, minAsp: .55 },
 };
+let cvReady = false;
+// Wait until OpenCV.js is fully loaded (it is big, so this can take a few seconds).
+(async function waitForOpenCv() {
+    await null;   // let the rest of main.js load first
+    while (!window.cv) await new Promise(r => setTimeout(r, 100));
+    if (window.cv instanceof Promise) window.cv = await window.cv;
+    while (!window.cv.Mat) await new Promise(r => setTimeout(r, 100));
+    cvReady = true;
+    dbNote('OpenCV loaded.', 2000);
+})();
 function detect(src, sw, sh, shape = SHAPE.camera) {
-    const W = 320, Ht = Math.round(W * sh / sw);
-    det.width = W; det.height = Ht;
+    if (!cvReady) return [];
+    const W = Math.min(640, Math.round(sw)), Ht = Math.round(W * sh / sw), k = sw / W;
+    if (det.width !== W || det.height !== Ht) { det.width = W; det.height = Ht; }
     dctx.drawImage(src, 0, 0, W, Ht);
-    const px = dctx.getImageData(0, 0, W, Ht).data;
-    const m = new Uint8Array(W * Ht);   // 0 = none, otherwise 1 + index in PALETTE
-    const smin = +$('smin').value / 100;
-    const act = PALETTE.map((c, i) => ({ ...c, idx: i + 1 })).filter(c => !c.grey && !disabledColours.has(c.name));
-    for (let i = 0; i < W * Ht; i++) {
-        const r = px[i * 4], gg = px[i * 4 + 1], b = px[i * 4 + 2];
-        const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), d = mx - mn;
-        if (!d || d / mx < smin) continue;
-        let h = mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4;
-        h *= 60; if (h < 0) h += 360;
-        const v = mx / 255;
-        for (let j = 0; j < act.length; j++) {   // first matching colour wins
-            const c = act[j];
-            if (hueDist(h, c.hue) <= c.tolerance && v >= c.minBright) { m[i] = c.idx; break; }
-        }
-    }
-    const amin = +$('amin').value, amax = +$('amax').value;
-    const seen = new Uint8Array(W * Ht), st = new Int32Array(W * Ht), out = [];
-    for (let s = 0; s < W * Ht; s++) {
-        if (!m[s] || seen[s]) continue;
-        const cls = m[s]; let sp = 0; st[sp++] = s; seen[s] = 1;
-        let a = 0, sx = 0, sy = 0, x0 = W, x1 = 0, y0 = Ht, y1 = 0;
-        while (sp) {
-            const i = st[--sp], x = i % W, y = (i / W) | 0;
-            a++; sx += x; sy += y;
-            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-            if (x > 0 && m[i - 1] === cls && !seen[i - 1]) { seen[i - 1] = 1; st[sp++] = i - 1; }
-            if (x < W - 1 && m[i + 1] === cls && !seen[i + 1]) { seen[i + 1] = 1; st[sp++] = i + 1; }
-            if (y > 0 && m[i - W] === cls && !seen[i - W]) { seen[i - W] = 1; st[sp++] = i - W; }
-            if (y < Ht - 1 && m[i + W] === cls && !seen[i + W]) { seen[i + W] = 1; st[sp++] = i + W; }
-        }
-        // circle check: width/height ratio and how much of the bounding box is filled (a perfect circle fills π/4 ≈ 0.785)
-        const bw = x1 - x0 + 1, bh = y1 - y0 + 1, asp = bw / bh, fill = a / (bw * bh);
-        if (a < amin || a > amax || asp < shape.minAsp || asp > 1 / shape.minAsp || fill < shape.minFill || fill > shape.maxFill) continue;
-        const k = sw / W;
-        out.push([(sx / a + .5) * k, (sy / a + .5) * k, Math.sqrt(a / Math.PI) * k, PALETTE[cls - 1].name]);
-    }
+    const img = dctx.getImageData(0, 0, W, Ht);
+    const minR = +$('minR').value / k, maxR = +$('maxR').value / k;
+
+    // 1. recognition: only shape, no colour
+    const rgba = cv.matFromImageData(img), gray = new cv.Mat();
+    let found;
+    try {
+        cv.cvtColor(rgba, gray, cv.COLOR_RGBA2GRAY);
+        found = $('method').value === 'hough' ? findHough(gray, minR, maxR) : findDots(gray, minR, maxR, shape);
+    } finally { rgba.delete(); gray.delete(); }   // OpenCV memory has to be freed by hand
+
+    // 2. colour: decide which database colour each circle has
+    const out = [];
+    found.forEach(({ x, y, r }) => {
+        const colour = dotColour(img.data, W, Ht, x, y, r);
+        // on the wall only stickers with a known colour count; while calibrating any dot may be clicked
+        if (colour || shape === SHAPE.camera) out.push([x * k, y * k, r * k, colour]);
+    });
     return out;
+}
+// Method 1: filled dots via threshold + contours (from cirkels-herkennen.html)
+function findDots(gray, minR, maxR, shape) {
+    const bin = new cv.Mat(), hierarchy = new cv.Mat(), contours = new cv.MatVector(), result = [];
+    const minRound = $('round').value / 100 - shape.roundLoss;
+    const type = $('dark').checked ? cv.THRESH_BINARY_INV : cv.THRESH_BINARY;
+    try {
+        cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
+        cv.threshold(gray, bin, 0, 255, type | cv.THRESH_OTSU);
+        cv.findContours(bin, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_NONE);
+        for (let i = 0; i < contours.size(); i++) {
+            const c = contours.get(i);
+            const area = cv.contourArea(c), perimeter = cv.arcLength(c, true), r = Math.sqrt(area / Math.PI);
+            if (r >= minR && r <= maxR && perimeter > 0) {
+                // 1.0 = perfect circle, a square is about 0.785
+                const circularity = 4 * Math.PI * area / (perimeter * perimeter);
+                const box = cv.boundingRect(c), aspect = box.width / box.height;
+                if (circularity >= minRound && aspect > shape.minAsp && aspect < 1 / shape.minAsp) {
+                    const m = cv.moments(c);
+                    result.push({ x: m.m10 / m.m00, y: m.m01 / m.m00, r });
+                }
+            }
+            c.delete();
+        }
+    } finally { bin.delete(); hierarchy.delete(); contours.delete(); }
+    return result;
+}
+// Method 2: Hough circle transform (from cirkels-herkennen.html)
+function findHough(gray, minR, maxR) {
+    const circles = new cv.Mat(), result = [];
+    try {
+        cv.medianBlur(gray, gray, 5);
+        cv.HoughCircles(gray, circles, cv.HOUGH_GRADIENT,
+            1,                                       // dp
+            Math.max(10, minR * 2),                  // min. distance between centres
+            100,                                     // upper Canny threshold
+            +$('acc').value,                         // accumulator threshold (lower = more circles)
+            Math.round(minR), Math.round(maxR));
+        for (let i = 0; i < circles.cols; i++) {
+            const [x, y, r] = circles.data32F.slice(i * 3, i * 3 + 3);
+            result.push({ x, y, r });
+        }
+    } finally { circles.delete(); }
+    return result;
+}
+// Decides the colour of a found circle: looks at the pixels in the inner 60% of the circle
+// (away from the edge, where the wall shines through) and averages the hue of the coloured ones.
+// Returns the name of the closest active database colour, or null when the dot isn't clearly one of them.
+const DOT_COLOUR = { inner: .6, minColoured: .5 };   // part of the radius to look at, part of those pixels that must be coloured
+function dotColour(px, W, Ht, cx, cy, r) {
+    const smin = +$('smin').value / 100, ri = Math.max(1, r * DOT_COLOUR.inner);
+    let n = 0, coloured = 0, hx = 0, hy = 0, vSum = 0;
+    for (let y = Math.max(0, Math.floor(cy - ri)); y <= Math.min(Ht - 1, Math.ceil(cy + ri)); y++)
+        for (let x = Math.max(0, Math.floor(cx - ri)); x <= Math.min(W - 1, Math.ceil(cx + ri)); x++) {
+            if ((x - cx) ** 2 + (y - cy) ** 2 > ri * ri) continue;
+            const i = (y * W + x) * 4, rgb = [px[i], px[i + 1], px[i + 2]];
+            const mx = Math.max(...rgb), d = mx - Math.min(...rgb);
+            n++;
+            if (!mx || d / mx < smin) continue;   // too grey to have a colour
+            const h = hueOf(rgb) * Math.PI / 180;
+            hx += Math.cos(h); hy += Math.sin(h); vSum += mx / 255; coloured++;   // hue is a circle, so average it as an angle
+        }
+    if (!n || coloured / n < DOT_COLOUR.minColoured) return null;
+    const hue = (Math.atan2(hy, hx) * 180 / Math.PI + 360) % 360, v = vSum / coloured;
+    let best = null, bestD = Infinity;
+    PALETTE.forEach(c => {
+        if (c.grey || disabledColours.has(c.name) || v < c.minBright) return;
+        const d = hueDist(hue, c.hue);
+        if (d <= c.tolerance && d < bestD) { best = c.name; bestD = d; }
+    });
+    return best;
 }
 
 /* ---------- registry: candidates become stickers ----------

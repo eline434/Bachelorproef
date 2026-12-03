@@ -21,8 +21,15 @@
         <button id="clear">Clear stickers and lines</button>
         <span id="colourToggles" class="toggles"><!-- one checkbox per colour, built by main.js --></span>
         <label>Colour strength<input type="range" id="smin" min="15" max="80" value="35"></label>
-        <label>Min dot size<input type="range" id="amin" min="2" max="200" value="8"></label>
-        <label>Max dot size<input type="range" id="amax" min="20" max="2000" value="400"></label>
+        <label>Recognition<select id="method">
+                <option value="dots">Filled dots (contours)</option>
+                <option value="hough">Circles / rings (Hough)</option>
+            </select></label>
+        <label class="chk"><input type="checkbox" id="dark" checked> Dark dots on a light wall</label>
+        <label>Min radius<input type="range" id="minR" min="2" max="100" value="4"></label>
+        <label>Max radius<input type="range" id="maxR" min="5" max="300" value="40"></label>
+        <label>Roundness (dots)<input type="range" id="round" min="50" max="95" value="80"></label>
+        <label>Hough sensitivity (lower = more)<input type="range" id="acc" min="10" max="80" value="30"></label>
         <label>Hold still for (s)<input type="range" id="hold" min="0.3" max="5" step="0.1" value="1.5"></label>
         <label>Wall width / height<input type="number" id="aspect" value="1.5" step="0.05" min="0.3" max="5"
                 style="width:80px"></label>
@@ -46,6 +53,8 @@
     <p style="margin:14px 0 4px;font-size:13px;color:var(--mute)">Homography H (wall → camera)</p>
     <pre id="hout">not calibrated</pre>
 
+    <!-- OpenCV.js 4.10.0 (about 10 MB): only used to recognise the round dots, see detect() in main.js -->
+    <script src="https://docs.opencv.org/4.10.0/opencv.js" async></script>
     <script src="js/config.js"></script>
     <!-- optional, not in git: copy js/supabase.example.js to js/supabase.local.js -->
     <script src="js/supabase.local.js"></script>
