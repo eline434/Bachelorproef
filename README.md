@@ -45,17 +45,24 @@ The sliders set colour strength, minimum and maximum dot size, and hold time.
 
 Every confirmed sticker is saved as **one row** in the Supabase table `dots`
 (colour, position, time, session). Another project can subscribe to new rows with Supabase Realtime
-and immediately knows the colour of each new dot. Totals per colour are in the view `dot_counts`.
+and immediately knows the colour of each new dot.
+
+The colours to recognise are in the table `dot_counts`: one row per colour with `color` (name),
+`hex`, `category` and `count`. The app loads the colours from it at start and checks every
+`COLOUR_REFRESH_S` seconds, so a new colour or a changed hex is picked up without touching the code.
+The app never writes to `dot_counts`: a database trigger raises `count` for every new row in `dots`
+(and lowers it when dots are deleted), so two dots at the same moment can't overwrite each other.
 
 **Who may do what:** everyone (the website, publishable key) may only **read**. Only your own
-Supabase user may **add and delete** rows; the tunnel app logs in as that user.
+Supabase user may **add and delete** dots; the tunnel app logs in as that user.
+Colours are added and changed in the Supabase dashboard.
 
 Setup:
 1. Supabase → **Authentication → Users → Add user → Create new user**: email + password, auto-confirm on.
 2. Supabase → **Authentication → Sign In / Providers**: switch off *Allow new users to sign up*.
 3. Supabase → **Project Settings → Data API**: make sure the `public` schema is exposed.
 4. Supabase → **SQL Editor**: paste [supabase/schema.sql](supabase/schema.sql), replace `YOUR-EMAIL`
-   with the user's email, and run it.
+   with the user's email, and run it. Then run [supabase/dot_counts.sql](supabase/dot_counts.sql).
 5. Copy `js/supabase.example.js` to `js/supabase.local.js` and fill in the project URL, the
    **publishable** key, and the user's email + password. This file is in `.gitignore`.
 6. Reload the page. The status line briefly says *Logged in to the database.*
@@ -79,9 +86,9 @@ supabase.channel('dots')
 
 | Setting | Meaning |
 |---|---|
-| `COLOURS.<name>.rgb` | Sticker colour (R, G, B, 0–255) |
-| `COLOURS.<name>.tolerance` | How far the hue may deviate, in degrees |
-| `COLOURS.<name>.minBright` | Minimum brightness 0..1 |
+| `COLOURS` | Detection settings per colour name (tolerance, minBright), and the fallback colours when there's no database connection. The colours themselves come from the Supabase `dot_counts` table |
+| `COLOUR_DEFAULTS` | Detection settings for a database colour that isn't in `COLOURS` |
+| `COLOUR_REFRESH_S` | How often (seconds) the app checks the database for changed colours |
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
 | `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
@@ -107,12 +114,13 @@ dot tunnel/
 ├── tunnel.html     UI: controls, two canvases, homography output
 ├── css/style.css   Layout and theme
 └── js/
-    ├── config.js            Sticker colours + chessboard size (global constants)
+    ├── config.js            Fallback colours, chessboard size, line settings (global constants)
     ├── supabase.example.js  Template for the Supabase settings
     ├── supabase.local.js    Your Supabase URL, key and login (not in git)
     └── main.js              All application logic
 supabase/
-└── schema.sql      Table, security rules, count view, realtime
+├── schema.sql      dots table, security rules, realtime
+└── dot_counts.sql  colours with hex, category and count; trigger that keeps count up to date
 ```
 
 ### Pipeline (one frame, `frame()` in main.js)
@@ -131,10 +139,11 @@ webcam ──► camera canvas (#view)
 
 | Part | Functions | Role |
 |---|---|---|
-| Colour helpers | `hueOf`, `hueDist` | Convert RGB to hue and compare hues for colour classification |
+| Colour helpers | `hueOf`, `hueDist`, `hexToRgb` | Convert colours to hue and compare hues for colour classification |
+| Colour list | `setPalette`, `buildColourControls`, `loadColours` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a counter per colour |
 | Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
 | Coordinate spaces | `toPx`, `fromPx`, `spc`, `setH` | Convert between normalised wall coordinates (0..1) and pixels; recalibrating keeps stickers in place |
-| Detection | `detect` | Finds coloured blobs and keeps only round ones (aspect ratio + fill ≈ π/4) |
+| Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4) |
 | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
 | Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | Chessboard calibration | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid`, `startChess`, `finishChess` | Adaptive threshold → square blobs → grid walk → point pairs → homography |

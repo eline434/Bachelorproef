@@ -1,12 +1,21 @@
-/* ---------- STICKER COLOURS: edit here ----------
-   rgb       = the sticker colour (R, G, B from 0 to 255)
-   tolerance = how far the hue may deviate (in degrees, larger = more forgiving)
-   minBright = minimum brightness 0..1 (higher = ignore darker pixels) */
-const COLOURS = {
-   blue: { rgb: [0, 64, 255], tolerance: 30, minBright: .25 },
-   pink: { rgb: [255, 0, 138], tolerance: 23, minBright: .45 },
-   yellow: { rgb: [217, 185, 0], tolerance: 23, minBright: .45 },
-};
+/* ---------- STICKER COLOURS ----------
+   The colours to recognise (name + hex) come from the Supabase table "dot_counts" (see supabase/dot_counts.sql).
+   Add or change a colour there: the app picks it up by itself.
+   The list below is used for two things:
+   1. fallback colours when there is no database connection
+   2. detection settings per colour name (also for colours from the database):
+      tolerance = how far the hue may deviate (in degrees, larger = more forgiving)
+      minBright = minimum brightness 0..1 (higher = ignore darker pixels)
+   A colour from the database that isn't listed here uses COLOUR_DEFAULTS.
+   Detection works on hue, so a colour needs to be clearly coloured: white, grey and black can't be detected. */
+const COLOURS = [
+    { name: 'blue', hex: '#0040FF', tolerance: 30, minBright: .25 },
+    { name: 'pink', hex: '#FF008A', tolerance: 23, minBright: .45 },
+    { name: 'yellow', hex: '#D9B900', tolerance: 23, minBright: .45 },
+];
+const COLOUR_DEFAULTS = { tolerance: 25, minBright: .35 };
+// How often the app checks the database for new or changed colours (seconds).
+const COLOUR_REFRESH_S = 10;
 
 /* ---------- CHESSBOARD CALIBRATION ----------
    cols x rows = number of squares shown in the wall window during "Calibrate with chessboard".

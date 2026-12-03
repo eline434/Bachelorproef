@@ -19,9 +19,7 @@
         <button id="cal">Calibrate wall (4 corners)</button>
         <button id="reset">Un-calibrate</button>
         <button id="clear">Clear stickers and lines</button>
-        <label class="chk"><input type="checkbox" id="cb" checked> Blue</label>
-        <label class="chk"><input type="checkbox" id="cp" checked> Pink</label>
-        <label class="chk"><input type="checkbox" id="cy" checked> Yellow</label>
+        <span id="colourToggles" class="toggles"><!-- one checkbox per colour, built by main.js --></span>
         <label>Colour strength<input type="range" id="smin" min="15" max="80" value="35"></label>
         <label>Min dot size<input type="range" id="amin" min="2" max="200" value="8"></label>
         <label>Max dot size<input type="range" id="amax" min="20" max="2000" value="400"></label>
@@ -34,12 +32,7 @@
 
     <p id="status">Press “Start webcam”.</p>
 
-    <div class="counts" aria-live="polite">
-        <span class="count"><i class="sw" data-cls="1"></i>Blue <b id="n1">0</b></span>
-        <span class="count"><i class="sw" data-cls="2"></i>Pink <b id="n2">0</b></span>
-        <span class="count"><i class="sw" data-cls="3"></i>Yellow <b id="n3">0</b></span>
-        <span class="count total">Total <b id="ntot">0</b></span>
-    </div>
+    <div class="counts" id="counts" aria-live="polite"><!-- one counter per colour, built by main.js --></div>
 
     <div class="views">
         <figure><canvas id="view" width="640" height="360"></canvas>
