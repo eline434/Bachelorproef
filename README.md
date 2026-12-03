@@ -92,6 +92,7 @@ supabase.channel('dots')
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
 | `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
+| `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart), how long (`showMs`), and how bright (`glow`, `fill`, `colour`) |
 
 ### Lines
 
@@ -106,6 +107,20 @@ set is recalculated, an existing line can move when a new sticker lands closer.
 New lines grow in from the older sticker to the newer one (`setLines()` remembers when each line
 appeared; `drawRegistry()` draws it partly until `LINES.growMs` has passed). Lines that already
 existed are not animated again.
+
+### Shapes that light up
+
+Now and then one closed shape in the line web lights up softly: a soft glow on its lines and a faint
+fill, fading in and out over `SHAPES.showMs`. After it fades, the next one follows after a random
+pause between `SHAPES.minGapS` and `SHAPES.maxGapS` seconds.
+
+`findShapes()` looks for:
+- **triangles**: three stickers that are all connected to each other;
+- **four-sided shapes**: four stickers in a ring, with no diagonal inside (that would be two
+  triangles) and no crossing sides (a "bow tie").
+
+Only fully grown lines count, so a shape never lights up half-drawn. `updateShapes()` picks a random
+shape once per frame when it's time; `drawShape()` draws it in both the screen views and the wall window.
 
 ## Architecture
 
@@ -146,6 +161,7 @@ webcam ──► camera canvas (#view)
 | Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4) |
 | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
 | Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
+| Shapes | `findShapes`, `updateShapes`, `drawShape` | Now and then lights up a triangle or four-sided shape in the line web |
 | Chessboard calibration | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid`, `startChess`, `finishChess` | Adaptive threshold → square blobs → grid walk → point pairs → homography |
 | Manual calibration | click handler on `#view` | Four corner clicks → homography |
 | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector: the chessboard, then only the lines (no dots, the real stickers are already on the wall) |
