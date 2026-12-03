@@ -604,7 +604,8 @@ function frame() {
         // not calibrated: no sticker detection. While calibrating, dots are only used to snap the corner clicks.
         dots = calibrating ? detect(video, VW, VH, SHAPE.camera) : [];
         cands = [];
-        // chessboard: give the wall window a moment to show the board, then try a few times per second,
+        // chessboard: give the wall window a moment to 
+        // the board, then try a few times per second,
         // alternating the size of the brightness window so both small and large squares are found
         if (chessOn && now - chessT0 > 800 && now - chessLast > 250) {
             chessLast = now;
@@ -633,12 +634,6 @@ function frame() {
             const x = c.sx / c.n, y = c.sy / c.n;
             rctx.beginPath(); rctx.arc(x, y, 9, -Math.PI / 2, -Math.PI / 2 + Math.min(1, age / hold) * 2 * Math.PI); rctx.stroke();
         });
-        // red crosses: blobs that were round enough but rejected by the contrast check (for tuning)
-        if ($('showrej').checked) {
-            rctx.strokeStyle = '#ff2a2a'; rctx.lineWidth = 2; rctx.beginPath();
-            rejected.forEach(([x, y]) => { rctx.moveTo(x - 5, y - 5); rctx.lineTo(x + 5, y + 5); rctx.moveTo(x + 5, y - 5); rctx.lineTo(x - 5, y + 5); });
-            rctx.stroke();
-        }
     } else { rctx.fillStyle = '#111'; rctx.fillRect(0, 0, rect.width, rect.height); }
     drawWallWindow();
     if (!calibrating && !chessOn && now > noteUntil) {

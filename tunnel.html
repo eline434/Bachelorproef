@@ -24,7 +24,6 @@
         <label>Min dot size<input type="range" id="amin" min="2" max="200" value="8"></label>
         <label>Max dot size<input type="range" id="amax" min="20" max="2000" value="400"></label>
         <label>Min contrast with wall<input type="range" id="cmin" min="0" max="150" value="45"></label>
-        <label class="chk"><input type="checkbox" id="showrej"> Show rejected (red ×)</label>
         <label>Hold still for (s)<input type="range" id="hold" min="0.3" max="5" step="0.1" value="1.5"></label>
         <label>Wall width / height<input type="number" id="aspect" value="1.5" step="0.05" min="0.3" max="5"
                 style="width:80px"></label>
@@ -38,11 +37,13 @@
 
     <div class="views">
         <figure><canvas id="view" width="640" height="360"></canvas>
-            <figcaption>Camera view. Only used to calibrate the wall (chessboard or 4 corners); confirmed stickers are shown here for reference.
+            <figcaption>Camera view. Only used to calibrate the wall (chessboard or 4 corners); confirmed stickers are
+                shown here for reference.
             </figcaption>
         </figure>
         <figure><canvas id="rect" width="480" height="320"></canvas>
-            <figcaption>Wall seen straight-on (after homography). Stickers are detected here: yellow rings are candidates being checked, filled dots are confirmed stickers.</figcaption>
+            <figcaption>Wall seen straight-on (after homography). Stickers are detected here: yellow rings are
+                candidates being checked, filled dots are confirmed stickers.</figcaption>
         </figure>
     </div>
     <p style="margin:14px 0 4px;font-size:13px;color:var(--mute)">Homography H (wall → camera)</p>
