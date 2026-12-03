@@ -230,16 +230,40 @@ function updateShapes(now) {
     litShape = { ids: shapes[Math.floor(Math.random() * shapes.length)], t0: now };
 }
 // Draws the lit shape: only its inside lights up, fading in and out (sine curve). The lines stay as they are.
+// The light is an inner glow: bright along the edges, fading softly towards the middle, on top of a faint fill.
+// Everything is clipped to the shape, so no light spills outside it.
 function drawShape(ctx, pos) {
     if (!litShape) return;
     const byId = new Map(stickers.map(s => [s.id, s]));
     if (!litShape.ids.every(id => byId.has(id))) return;
     const k = Math.sin(Math.PI * Math.min(1, (performance.now() - litShape.t0) / SHAPES.showMs));
+    if (k <= 0) return;
+    const P = litShape.ids.map(id => pos(byId.get(id).n));
     const [r, g, b] = hexToRgb(SHAPES.colour);
-    ctx.beginPath();
-    litShape.ids.forEach((id, i) => { const p = pos(byId.get(id).n); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); });
-    ctx.closePath();
-    ctx.fillStyle = `rgba(${r},${g},${b},${SHAPES.fill * k})`; ctx.fill();
+    // size of the glow: a part of the distance from the shape's middle to its nearest edge
+    const cx = P.reduce((t, p) => t + p[0], 0) / P.length, cy = P.reduce((t, p) => t + p[1], 0) / P.length;
+    const inner = Math.min(...P.map((p, i) => distToSegment([cx, cy], p, P[(i + 1) % P.length])));
+    const blur = Math.max(2, inner * SHAPES.glowSize);
+    const outline = () => { ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); };
+    ctx.save();
+    outline(); ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';   // add light, like a projector does
+    // 1. faint fill, a bit brighter in the middle
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, inner * 2);
+    grad.addColorStop(0, `rgba(${r},${g},${b},${SHAPES.fill * k})`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},${SHAPES.fill * k * .4})`);
+    ctx.fillStyle = grad; outline(); ctx.fill();
+    // 2. inner glow: a blurred line along the edges (the clip keeps only the inside half)
+    ctx.strokeStyle = ctx.shadowColor = `rgba(${r},${g},${b},${SHAPES.glow * k})`;
+    ctx.shadowBlur = blur; ctx.lineWidth = blur * .5; ctx.lineJoin = 'round';
+    for (let i = 0; i < 2; i++) { outline(); ctx.stroke(); }   // two passes make the glow fuller
+    ctx.restore();
+}
+// shortest distance from point p to the segment a-b
+function distToSegment(p, a, b) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 function track(now) {
     const hold = +$('hold').value * 1000, tol = 0.015 * RW;
