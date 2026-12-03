@@ -79,18 +79,30 @@ function setH(newH) {           // change calibration, keep stickers fixed in th
 /* ---------- sticker detection (OpenCV.js) ----------
    src is the image to search in (the rectified wall when calibrated, the raw camera otherwise),
    sw x sh its size. Returns [x, y, radius, colour name] in src pixels.
-   Two steps:
-   1. RECOGNITION with OpenCV: find round shapes in the grey image, without looking at colour.
-      - "dots" method: blur + automatic (Otsu) threshold + contours, keep contours that are round enough
-      - "hough" method: Hough circle transform (also finds rings and outlines)
-   2. COLOUR: look at the pixels inside each circle and pick the closest colour from the dot_counts table.
-      A circle that doesn't clearly have one of those colours is dropped.
-   On the rectified wall stickers are true circles, so the shape check is strict there;
-   on the raw (tilted) camera image they look like ovals, so it is loose. */
+   1. COLOUR MASKS: for every active database colour, OpenCV marks the pixels that have that colour
+      (HSV range around the colour's hue), then cleans the mask: "open" removes loose specks,
+      "close" fills small gaps (a glare spot, a projected line running over the sticker).
+      Working on colour instead of grey means a sticker stands out even when it is as bright as the wall.
+   2. RECOGNITION with OpenCV:
+      - "dots" method (recommended): contours in each colour mask, and every contour has to pass ALL circle tests:
+          size        radius between Min and Max radius
+          roundness   4π·area / perimeter² (1 = perfect circle, a square ≈ 0.785)
+          fill        area / area of the smallest circle around it (a circle fills it, a blob or a tail doesn't)
+          solidity    area / area of its convex hull (dents, peanut shapes and merged dots fail)
+          ellipse     short / long axis of the best-fitting ellipse (stretched shapes fail)
+      - "hough" method: Hough circle transform on the grey image, only kept when the circle is filled with
+        one database colour.
+   3. CHECKS around each circle: the inside must be mostly one database colour (that decides the colour),
+      and the ring just around it must NOT be that colour (otherwise it is a piece of a coloured wall or a
+      reflection, not a sticker).
+   On the rectified wall stickers are true circles, so the tests are strict there; on the raw (tilted) camera
+   image they look like ovals, so they are looser. */
 const SHAPE = {
-    wall: { roundLoss: 0, minAsp: .75 },
-    camera: { roundLoss: .2, minAsp: .55 },
+    wall: { roundLoss: 0, minFill: .7, minSolid: .9, minAxis: .75 },
+    camera: { roundLoss: .2, minFill: .45, minSolid: .85, minAxis: .5 },
 };
+const INSIDE = { part: .6, minShare: .6 };                 // look at the inner 60 % of the radius; 60 % of it must be the colour
+const RING = { inner: 1.5, outer: 2.3, maxShare: .25, minSamples: 8 };   // ring at 1.5–2.3 × radius: at most 25 % may be the colour
 let cvReady = false;
 // Wait until OpenCV.js is fully loaded (it is big, so this can take a few seconds).
 (async function waitForOpenCv() {
@@ -108,54 +120,95 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
     dctx.drawImage(src, 0, 0, W, Ht);
     const img = dctx.getImageData(0, 0, W, Ht);
     const minR = +$('minR').value / k, maxR = +$('maxR').value / k;
+    const act = PALETTE.filter(c => !c.grey && !disabledColours.has(c.name));
+    if (!act.length) return [];
 
-    // 1. recognition: only shape, no colour
-    const rgba = cv.matFromImageData(img), gray = new cv.Mat();
-    let found;
+    const rgba = cv.matFromImageData(img), rgb = new cv.Mat(), hsv = new cv.Mat(), masks = [];
+    const found = [];
     try {
-        cv.cvtColor(rgba, gray, cv.COLOR_RGBA2GRAY);
-        found = $('method').value === 'hough' ? findHough(gray, minR, maxR) : findDots(gray, minR, maxR, shape);
-    } finally { rgba.delete(); gray.delete(); }   // OpenCV memory has to be freed by hand
-
-    // 2. colour: decide which database colour each circle has
-    const out = [];
-    found.forEach(({ x, y, r }) => {
-        const colour = dotColour(img.data, W, Ht, x, y, r);
-        // on the wall only stickers with a known colour count; while calibrating any dot may be clicked
-        if (colour || shape === SHAPE.camera) out.push([x * k, y * k, r * k, colour]);
-    });
-    return out;
+        cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB);
+        cv.cvtColor(rgb, hsv, cv.COLOR_RGB2HSV);
+        act.forEach(c => masks.push(colourMask(hsv, c)));
+        if ($('method').value === 'hough') {
+            found.push(...findHough(rgba, minR, maxR));
+        } else {
+            masks.forEach(m => found.push(...findDots(m, minR, maxR, shape)));
+        }
+        // 3. colour inside + ring around, read straight from the masks
+        const md = masks.map(m => m.data);
+        const keep = [];
+        found.forEach(f => {
+            const shares = md.map(d => share(d, W, Ht, f.x, f.y, 0, Math.max(1, f.r * INSIDE.part)));
+            const best = shares.indexOf(Math.max(...shares));
+            if (shares[best] < INSIDE.minShare) return;   // not clearly one database colour
+            const ring = share(md[best], W, Ht, f.x, f.y, f.r * RING.inner + 1, f.r * RING.outer + 2, RING.minSamples);
+            if (ring === null || ring > RING.maxShare) return;   // the wall around has the same colour: no sticker
+            keep.push({ ...f, colour: act[best].name, score: shares[best] });
+        });
+        // the same sticker can be found twice (Hough, or two neighbouring colours): keep the best one
+        keep.sort((p, q) => q.score - p.score);
+        const out = [];
+        keep.forEach(f => {
+            if (out.some(o => Math.hypot(o[0] / k - f.x, o[1] / k - f.y) < Math.max(f.r, o[2] / k))) return;
+            out.push([f.x * k, f.y * k, f.r * k, f.colour]);
+        });
+        return out;
+    } finally {   // OpenCV memory has to be freed by hand
+        rgba.delete(); rgb.delete(); hsv.delete(); masks.forEach(m => m.delete());
+    }
 }
-// Method 1: filled dots via threshold + contours (from cirkels-herkennen.html)
-function findDots(gray, minR, maxR, shape) {
-    const bin = new cv.Mat(), hierarchy = new cv.Mat(), contours = new cv.MatVector(), result = [];
+// 1. Mask (255 = this colour) for one database colour. OpenCV hue runs 0..180 (half degrees).
+function colourMask(hsv, c) {
+    const h = c.hue / 2, tol = c.tolerance / 2, sMin = +$('smin').value / 100 * 255, vMin = c.minBright * 255;
+    const range = (lo, hi) => {
+        const m = new cv.Mat(), low = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [lo, sMin, vMin, 0]);
+        const high = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [hi, 255, 255, 255]);
+        cv.inRange(hsv, low, high, m); low.delete(); high.delete(); return m;
+    };
+    let mask = range(Math.max(0, h - tol), Math.min(180, h + tol));
+    // hue wraps around (red sits at both 0 and 180): add the part on the other side
+    const wrap = h - tol < 0 ? range(180 + (h - tol), 180) : h + tol > 180 ? range(0, h + tol - 180) : null;
+    if (wrap) { cv.bitwise_or(mask, wrap, mask); wrap.delete(); }
+    const kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3));
+    cv.morphologyEx(mask, mask, cv.MORPH_OPEN, kernel);    // remove loose specks
+    cv.morphologyEx(mask, mask, cv.MORPH_CLOSE, kernel);   // fill small gaps
+    kernel.delete();
+    return mask;
+}
+// 2a. Contours in one colour mask that pass every circle test (see the comment above detect).
+function findDots(mask, minR, maxR, shape) {
+    const contours = new cv.MatVector(), hierarchy = new cv.Mat(), result = [];
     const minRound = $('round').value / 100 - shape.roundLoss;
-    const type = $('dark').checked ? cv.THRESH_BINARY_INV : cv.THRESH_BINARY;
     try {
-        cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
-        cv.threshold(gray, bin, 0, 255, type | cv.THRESH_OTSU);
-        cv.findContours(bin, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_NONE);
+        cv.findContours(mask, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
         for (let i = 0; i < contours.size(); i++) {
             const c = contours.get(i);
-            const area = cv.contourArea(c), perimeter = cv.arcLength(c, true), r = Math.sqrt(area / Math.PI);
-            if (r >= minR && r <= maxR && perimeter > 0) {
-                // 1.0 = perfect circle, a square is about 0.785
-                const circularity = 4 * Math.PI * area / (perimeter * perimeter);
-                const box = cv.boundingRect(c), aspect = box.width / box.height;
-                if (circularity >= minRound && aspect > shape.minAsp && aspect < 1 / shape.minAsp) {
-                    const m = cv.moments(c);
-                    result.push({ x: m.m10 / m.m00, y: m.m01 / m.m00, r });
-                }
-            }
-            c.delete();
+            try {
+                const area = cv.contourArea(c), r = Math.sqrt(area / Math.PI);
+                if (r < minR || r > maxR || c.rows < 5) continue;
+                const perimeter = cv.arcLength(c, true);
+                // small dots have jagged pixel edges, which makes the perimeter too long: be a bit kinder to them
+                const roundness = 4 * Math.PI * area / (perimeter * perimeter) + (r < 8 ? .08 : 0);
+                if (roundness < minRound) continue;
+                const enc = cv.minEnclosingCircle(c);
+                if (area / (Math.PI * enc.radius * enc.radius) < shape.minFill) continue;
+                const hull = new cv.Mat(); cv.convexHull(c, hull, false, true);
+                const solid = area / Math.max(1, cv.contourArea(hull)); hull.delete();
+                if (solid < shape.minSolid) continue;
+                const el = cv.fitEllipse(c), axis = Math.min(el.size.width, el.size.height) / Math.max(el.size.width, el.size.height);
+                if (axis < shape.minAxis) continue;
+                const m = cv.moments(c);
+                result.push({ x: m.m10 / m.m00 + .5, y: m.m01 / m.m00 + .5, r });
+            } finally { c.delete(); }
         }
-    } finally { bin.delete(); hierarchy.delete(); contours.delete(); }
+    } finally { contours.delete(); hierarchy.delete(); }
     return result;
 }
-// Method 2: Hough circle transform (from cirkels-herkennen.html)
-function findHough(gray, minR, maxR) {
-    const circles = new cv.Mat(), result = [];
+// 2b. Hough circle transform on the grey image (the colour check in detect() decides which ones are stickers).
+function findHough(rgba, minR, maxR) {
+    const gray = new cv.Mat(), circles = new cv.Mat(), result = [];
     try {
+        cv.cvtColor(rgba, gray, cv.COLOR_RGBA2GRAY);
         cv.medianBlur(gray, gray, 5);
         cv.HoughCircles(gray, circles, cv.HOUGH_GRADIENT,
             1,                                       // dp
@@ -165,37 +218,22 @@ function findHough(gray, minR, maxR) {
             Math.round(minR), Math.round(maxR));
         for (let i = 0; i < circles.cols; i++) {
             const [x, y, r] = circles.data32F.slice(i * 3, i * 3 + 3);
-            result.push({ x, y, r });
+            result.push({ x: x + .5, y: y + .5, r });   // +.5: pixel centres, like the contour method
         }
-    } finally { circles.delete(); }
+    } finally { gray.delete(); circles.delete(); }
     return result;
 }
-// Decides the colour of a found circle: looks at the pixels in the inner 60% of the circle
-// (away from the edge, where the wall shines through) and averages the hue of the coloured ones.
-// Returns the name of the closest active database colour, or null when the dot isn't clearly one of them.
-const DOT_COLOUR = { inner: .6, minColoured: .5 };   // part of the radius to look at, part of those pixels that must be coloured
-function dotColour(px, W, Ht, cx, cy, r) {
-    const smin = +$('smin').value / 100, ri = Math.max(1, r * DOT_COLOUR.inner);
-    let n = 0, coloured = 0, hx = 0, hy = 0, vSum = 0;
-    for (let y = Math.max(0, Math.floor(cy - ri)); y <= Math.min(Ht - 1, Math.ceil(cy + ri)); y++)
-        for (let x = Math.max(0, Math.floor(cx - ri)); x <= Math.min(W - 1, Math.ceil(cx + ri)); x++) {
-            if ((x - cx) ** 2 + (y - cy) ** 2 > ri * ri) continue;
-            const i = (y * W + x) * 4, rgb = [px[i], px[i + 1], px[i + 2]];
-            const mx = Math.max(...rgb), d = mx - Math.min(...rgb);
-            n++;
-            if (!mx || d / mx < smin) continue;   // too grey to have a colour
-            const h = hueOf(rgb) * Math.PI / 180;
-            hx += Math.cos(h); hy += Math.sin(h); vSum += mx / 255; coloured++;   // hue is a circle, so average it as an angle
+// Part of the pixels between radius r0 and r1 around (cx, cy) that are set in the mask data.
+// Returns null when fewer than minSamples pixels fall inside the image.
+function share(d, W, Ht, cx, cy, r0, r1, minSamples = 1) {
+    let n = 0, on = 0;
+    for (let y = Math.max(0, Math.floor(cy - r1)); y <= Math.min(Ht - 1, Math.ceil(cy + r1)); y++)
+        for (let x = Math.max(0, Math.floor(cx - r1)); x <= Math.min(W - 1, Math.ceil(cx + r1)); x++) {
+            const q = (x + .5 - cx) ** 2 + (y + .5 - cy) ** 2;
+            if (q < r0 * r0 || q > r1 * r1) continue;
+            n++; if (d[y * W + x]) on++;
         }
-    if (!n || coloured / n < DOT_COLOUR.minColoured) return null;
-    const hue = (Math.atan2(hy, hx) * 180 / Math.PI + 360) % 360, v = vSum / coloured;
-    let best = null, bestD = Infinity;
-    PALETTE.forEach(c => {
-        if (c.grey || disabledColours.has(c.name) || v < c.minBright) return;
-        const d = hueDist(hue, c.hue);
-        if (d <= c.tolerance && d < bestD) { best = c.name; bestD = d; }
-    });
-    return best;
+    return n < minSamples ? (minSamples > 1 ? null : 0) : on / n;
 }
 
 /* ---------- registry: candidates become stickers ----------

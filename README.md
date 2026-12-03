@@ -40,24 +40,28 @@ an internet connection and takes a few seconds; detection starts once the status
    (blue, pink, yellow) and in total. Candidates that are still being checked are not counted.
 5. **Copy** exports the stickers, lines and counts per colour as JSON (coordinates 0..1 in wall space).
 
-The controls set the recognition method (filled dots or Hough circles), whether the dots are darker
-than the wall, minimum and maximum radius (in wall pixels), roundness, Hough sensitivity, colour
-strength and hold time.
+The controls set the recognition method (filled dots or Hough circles), minimum and maximum radius
+(in wall pixels), roundness, Hough sensitivity, colour strength and hold time.
 
 ### Dot recognition (OpenCV)
 
-`detect()` works in two steps:
-1. **Recognition (shape only, OpenCV).** The image is turned grey, then:
-   - *Filled dots (contours)*: blur, automatic Otsu threshold, `findContours`, and keep contours that
-     are round enough (`4π·area / perimeter²` ≥ roundness) and about as wide as they are high.
-   - *Circles / rings (Hough)*: `HoughCircles` on the median-blurred grey image.
-2. **Colour (own code).** For each circle the inner 60 % is sampled. If at least half of those pixels
-   are clearly coloured (colour strength), their average hue is matched to the closest active colour
-   from the `dot_counts` table (within its tolerance). A circle without a database colour is dropped,
-   so only real stickers are tracked, counted and saved with the right colour name.
+`detect()` works in three steps:
+1. **Colour masks.** For every active colour from the `dot_counts` table, OpenCV marks the pixels with
+   that colour (`inRange` in HSV around the colour's hue, at least *colour strength* saturated), then
+   cleans the mask (`open` removes specks, `close` fills small gaps such as a glare spot or a projected
+   line over the sticker). A sticker stands out by its colour, even when it is as bright as the wall.
+2. **Recognition.**
+   - *Filled dots (contours, recommended)*: `findContours` in each mask. A contour is only a dot when
+     it passes **all** circle tests: radius between min and max, roundness (`4π·area / perimeter²`),
+     fill of its smallest enclosing circle, solidity (area / convex hull area: no dents or merged
+     dots) and the axis ratio of the best-fitting ellipse (not stretched).
+   - *Circles / rings (Hough)*: `HoughCircles` on the grey image.
+3. **Colour and surroundings.** The inner 60 % of the circle must be at least 60 % one database colour;
+   that colour is saved. The ring around the circle (1.5–2.3 × the radius) may be at most 25 % that
+   colour, otherwise it is a piece of coloured wall or a reflection, not a sticker.
 
-Because recognition looks at brightness, a sticker must be clearly darker (or, with the checkbox off,
-lighter) than the wall. A light sticker such as yellow on a white wall may not be recognised.
+The limits are in `SHAPE`, `INSIDE` and `RING` above `detect()` in main.js; they are strict on the
+straight-on wall and looser on the tilted camera image (used only for snapping calibration clicks).
 **Un-calibrate** and **Clear stickers and lines** reset the state.
 
 ## Database (Supabase, optional)
@@ -162,7 +166,7 @@ webcam ──► camera canvas (#view)
 | Colour list | `setPalette`, `buildColourControls`, `loadColours` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a counter per colour |
 | Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
 | Coordinate spaces | `toPx`, `fromPx`, `spc`, `setH` | Convert between normalised wall coordinates (0..1) and pixels; recalibrating keeps stickers in place |
-| Detection | `detect`, `findDots`, `findHough`, `dotColour` | OpenCV finds round shapes (contours or Hough), then each circle gets the closest database colour or is dropped |
+| Detection | `detect`, `colourMask`, `findDots`, `findHough`, `share` | OpenCV colour masks per database colour, contours that pass every circle test, colour inside and ring check |
 | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
 | Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | Chessboard calibration | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid`, `startChess`, `finishChess` | Adaptive threshold → square blobs → grid walk → point pairs → homography |
