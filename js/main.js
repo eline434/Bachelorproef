@@ -133,7 +133,7 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
 function addSticker(p, cls) {
     const s = { id: nextId++, n: [p[0] / RW, p[1] / RH], cls };
     stickers.push(s);
-    lines = calculateConnections();
+    setLines(calculateConnections());
     updateCounts();
     saveSticker(s);
 }
@@ -163,6 +163,16 @@ function calculateConnections() {
         }
     });
     return connections;
+}
+// Sets the new lines and remembers when each line first appeared, so new lines can grow in.
+// Lines that already existed keep their old time, so they don't animate again.
+const lineBorn = new Map();   // "idA-idB" -> time the line appeared
+const lineKey = ([a, b]) => a + '-' + b;
+function setLines(newLines) {
+    const now = performance.now(), keep = new Set(newLines.map(lineKey));
+    newLines.forEach(l => { if (!lineBorn.has(lineKey(l))) lineBorn.set(lineKey(l), now); });
+    [...lineBorn.keys()].forEach(k => { if (!keep.has(k)) lineBorn.delete(k); });
+    lines = newLines;
 }
 function track(now) {
     const hold = +$('hold').value * 1000, tol = 0.015 * RW;
@@ -406,19 +416,29 @@ function clearDatabase() {
         .catch(dbError);
 }
 if (DB) getToken().then(() => dbNote('Logged in to the database.', 2500)).catch(dbError);
-function drawRegistry(ctx, pos, r, lw = 1) {   // lw scales the line widths
+// lw scales the line widths. showDots = false draws only the lines (used for the projector,
+// where the real stickers are already on the wall, so drawn dots would cover them).
+function drawRegistry(ctx, pos, r, lw = 1, showDots = true) {
     const byId = new Map(stickers.map(s => [s.id, s]));
     ctx.beginPath();
-    lines.forEach(([a, b]) => { const A = pos(byId.get(a).n), B = pos(byId.get(b).n); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); });
+    const now = performance.now();
+    lines.forEach(l => {
+        // grow from the older sticker (a) to the newer one (b), easing out (fast start, soft stop)
+        const t = LINES.growMs > 0 ? Math.min(1, (now - (lineBorn.get(lineKey(l)) ?? 0)) / LINES.growMs) : 1;
+        const e = 1 - Math.pow(1 - t, 3);
+        const A = pos(byId.get(l[0]).n), B = pos(byId.get(l[1]).n);
+        ctx.moveTo(A[0], A[1]); ctx.lineTo(A[0] + (B[0] - A[0]) * e, A[1] + (B[1] - A[1]) * e);
+    });
     ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 5 * lw; ctx.stroke();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * lw; ctx.stroke();
+    if (!showDots) return;
     stickers.forEach(s => {
         const p = pos(s.n); ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7);
         ctx.fillStyle = COL[s.cls] || '#fff'; ctx.fill(); ctx.lineWidth = 2 * lw; ctx.strokeStyle = '#fff'; ctx.stroke();
     });
 }
 
-/* ---------- wall window (for a 2nd screen): only stickers and lines ---------- */
+/* ---------- wall window (for a 2nd screen / projector): only the lines, no dots ---------- */
 let wallWin = null, wallCtx = null;
 function openWallWindow() {
     if (wallWin && !wallWin.closed) { wallWin.focus(); return; }
@@ -450,7 +470,7 @@ function drawWallWindow() {
         if (+$('aspect').value !== a) { $('aspect').value = a; chessT0 = performance.now(); }   // window resized: wait for the new board
         drawChess(wallCtx, ox, oy, s); return;
     }
-    drawRegistry(wallCtx, n => [ox + n[0] * ww * s, oy + n[1] * wh * s], 5 * s, s);
+    drawRegistry(wallCtx, n => [ox + n[0] * ww * s, oy + n[1] * wh * s], 5 * s, s, false);
 }
 function frame() {
     requestAnimationFrame(frame);
@@ -535,8 +555,8 @@ view.addEventListener('click', e => {
 $('chess').onclick = startChess;
 $('cal').onclick = () => { stopChess(); setH(null); calibrating = true; calPts = []; $('status').textContent = 'Click the TL (top-left) corner dot, then TR, BR, BL.'; };
 $('reset').onclick = () => { stopChess(); calibrating = false; calPts = []; setH(null); };
-$('clear').onclick = () => { stickers = []; lines = []; cands = []; nextId = 1; updateCounts(); clearDatabase(); };
-$('aspect').onchange = () => { if (calPts.length === 4) { sync(); H = findHomography([[0, 0], [RW, 0], [RW, RH], [0, RH]], calPts); Hinv = H && inv(H); } lines = calculateConnections(); };
+$('clear').onclick = () => { stickers = []; setLines([]); cands = []; nextId = 1; updateCounts(); clearDatabase(); };
+$('aspect').onchange = () => { if (calPts.length === 4) { sync(); H = findHomography([[0, 0], [RW, 0], [RW, RH], [0, RH]], calPts); Hinv = H && inv(H); } setLines(calculateConnections()); };
 $('wallwin').onclick = openWallWindow;
 $('copy').onclick = () => {
     const n = countPerColour();

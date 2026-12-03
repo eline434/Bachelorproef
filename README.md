@@ -84,6 +84,7 @@ supabase.channel('dots')
 | `COLOURS.<name>.minBright` | Minimum brightness 0..1 |
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
+| `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
 
 ### Lines
 
@@ -94,6 +95,10 @@ supabase.channel('dots')
 
 Short connections always go first, so stickers connect to their near neighbours. Because the whole
 set is recalculated, an existing line can move when a new sticker lands closer.
+
+New lines grow in from the older sticker to the newer one (`setLines()` remembers when each line
+appeared; `drawRegistry()` draws it partly until `LINES.growMs` has passed). Lines that already
+existed are not animated again.
 
 ## Architecture
 
@@ -134,7 +139,7 @@ webcam ──► camera canvas (#view)
 | Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | Chessboard calibration | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid`, `startChess`, `finishChess` | Adaptive threshold → square blobs → grid walk → point pairs → homography |
 | Manual calibration | click handler on `#view` | Four corner clicks → homography |
-| Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector (chessboard, stickers and lines) |
+| Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector: the chessboard, then only the lines (no dots, the real stickers are already on the wall) |
 | Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
 | Database | `getToken`, `dbRequest`, `saveSticker`, `clearDatabase` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), empties the table on clear |
 | Counting | `countPerColour`, `updateCounts` | Counts confirmed stickers per colour; only updated when the registry changes, not every frame |
