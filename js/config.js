@@ -35,7 +35,6 @@ const LINES = { min: 2, max: 7, growMs: 600 };
    fades in and fades out again. Only shapes whose lines are fully grown are picked.
    minGapS / maxGapS = random pause between two shapes (seconds)
    showMs = how long one shape stays lit, fade in + fade out included (milliseconds)
-   glow = brightness of the glow around the lines (0..1, 0 = off)
-   fill = brightness of the inside of the shape (0..1, 0 = no fill)
-   colour = colour of the glow and fill */
-const SHAPES = { minGapS: 4, maxGapS: 10, showMs: 3000, glow: .5, fill: .08, colour: '#ffffff' };
+   fill = brightness of the inside of the shape at its brightest (0..1); the lines themselves don't change
+   colour = colour of the light inside the shape */
+const SHAPES = { minGapS: 4, maxGapS: 10, showMs: 3000, fill: .15, colour: '#ffffff' };

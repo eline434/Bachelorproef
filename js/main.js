@@ -229,22 +229,17 @@ function updateShapes(now) {
     if (!shapes.length) { nextShapeAt = now + 1000; return; }   // nothing closed yet: look again in a second
     litShape = { ids: shapes[Math.floor(Math.random() * shapes.length)], t0: now };
 }
-// Draws the lit shape: a soft glow on its lines and a faint fill, fading in and out (sine curve).
-function drawShape(ctx, pos, lw) {
+// Draws the lit shape: only its inside lights up, fading in and out (sine curve). The lines stay as they are.
+function drawShape(ctx, pos) {
     if (!litShape) return;
     const byId = new Map(stickers.map(s => [s.id, s]));
     if (!litShape.ids.every(id => byId.has(id))) return;
     const k = Math.sin(Math.PI * Math.min(1, (performance.now() - litShape.t0) / SHAPES.showMs));
     const [r, g, b] = hexToRgb(SHAPES.colour);
-    ctx.save();
     ctx.beginPath();
     litShape.ids.forEach((id, i) => { const p = pos(byId.get(id).n); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); });
     ctx.closePath();
     ctx.fillStyle = `rgba(${r},${g},${b},${SHAPES.fill * k})`; ctx.fill();
-    ctx.shadowColor = `rgba(${r},${g},${b},${k})`; ctx.shadowBlur = 14 * lw * k;
-    ctx.strokeStyle = `rgba(${r},${g},${b},${SHAPES.glow * k})`; ctx.lineWidth = 6 * lw; ctx.lineJoin = 'round';
-    ctx.stroke();
-    ctx.restore();
 }
 function track(now) {
     const hold = +$('hold').value * 1000, tol = 0.015 * RW;
@@ -552,6 +547,7 @@ if (DB_KEY && !SECRET_KEY) setInterval(loadColours, COLOUR_REFRESH_S * 1000);
 // where the real stickers are already on the wall, so drawn dots would cover them).
 function drawRegistry(ctx, pos, r, lw = 1, showDots = true) {
     const byId = new Map(stickers.map(s => [s.id, s]));
+    drawShape(ctx, pos);   // lit shape first, so the lines are drawn on top of it
     ctx.beginPath();
     const now = performance.now();
     lines.forEach(l => {
@@ -563,7 +559,6 @@ function drawRegistry(ctx, pos, r, lw = 1, showDots = true) {
     });
     ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 5 * lw; ctx.stroke();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * lw; ctx.stroke();
-    drawShape(ctx, pos, lw);
     if (!showDots) return;
     stickers.forEach(s => {
         const p = pos(s.n); ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7);

@@ -92,7 +92,7 @@ supabase.channel('dots')
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
 | `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
-| `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart), how long (`showMs`), and how bright (`glow`, `fill`, `colour`) |
+| `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart), how long (`showMs`), and how bright (`fill`, `colour`) |
 
 ### Lines
 
@@ -110,8 +110,8 @@ existed are not animated again.
 
 ### Shapes that light up
 
-Now and then one closed shape in the line web lights up softly: a soft glow on its lines and a faint
-fill, fading in and out over `SHAPES.showMs`. After it fades, the next one follows after a random
+Now and then the inside of one closed shape in the line web lights up softly, fading in and out over
+`SHAPES.showMs`. The lines themselves don't change. After it fades, the next one follows after a random
 pause between `SHAPES.minGapS` and `SHAPES.maxGapS` seconds.
 
 `findShapes()` looks for:
