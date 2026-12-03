@@ -39,9 +39,7 @@ No build step, no dependencies: plain HTML, CSS and JavaScript.
 5. **Copy** exports the stickers, lines and counts per colour as JSON (coordinates 0..1 in wall space).
 
 The sliders set colour strength, minimum and maximum dot size, minimum contrast with the wall, and hold time.
-Tick **Show rejected** to see red crosses on spots that looked like a dot but were filtered out
-(handy for tuning *Min contrast with wall*: raise it when false dots appear, lower it when real
-stickers are missed).
+Raise *Min contrast with wall* when false dots appear; lower it when real stickers are missed.
 **Un-calibrate** and **Clear stickers and lines** reset the state.
 
 ## Database (Supabase, optional)
@@ -98,15 +96,19 @@ supabase.channel('dots')
 
 ### False dots
 
-A coloured wall (for example lit by the projector) can make patches of wall look like stickers.
-`detect()` therefore checks three things:
+A coloured wall (for example lit by the projector) or reflections can make patches of wall look
+like stickers. `detect()` therefore checks:
 1. **Pixel vs. local wall:** a pixel only counts when its colour clearly differs from the average
    colour of the wall around it (`PIXEL_CONTRAST` × *Min contrast with wall*, computed with integral
    images). This also keeps a blue sticker from merging with a wall in blue light.
-2. **Shape:** the blob has to be round (width/height ratio, fill ≈ π/4) and within the size limits.
+2. **Size and rough shape:** within the size limits, width/height ratio and fill ≈ π/4.
 3. **Ring around the blob:** a ring of wall around the blob is sampled. The blob is rejected when
    more than 20 % of that ring has the same colour, or when the blob's average colour differs from the
    ring's average by less than *Min contrast with wall*.
+4. **Real circle** (`CIRCLE` in main.js), against reflections:
+   - *round edge:* all edge pixels about the same distance from the centre;
+   - *edge all the way round:* in at least 80 % of 16 directions, just inside and just outside clearly differ;
+   - *sharp edge:* most of the colour change happens right at the edge (a sticker has a hard edge, a glow fades out).
 
 On top of that, a dot must stay still for *Hold still for (s)* before it becomes a sticker.
 

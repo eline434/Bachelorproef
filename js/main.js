@@ -14,7 +14,7 @@ const det = document.createElement('canvas'), dctx = det.getContext('2d', { will
 const full = document.createElement('canvas'), fctx = full.getContext('2d', { willReadFrequently: true });
 
 let H = null, Hinv = null, calPts = [], calibrating = false;
-let dots = [], rejected = [];   // rejected = blobs that looked like a dot but failed the contrast check
+let dots = [];
 let stickers = [], lines = [], cands = [], nextId = 1;   // permanent registry
 let VW = 640, VH = 360, RW = 480, RH = 320;
 
@@ -90,6 +90,11 @@ const RING = { inner: 1.6, outer: 2.6, maxSame: .2, minSamples: 8 };   // ring r
 // PIXEL_CONTRAST x "Min contrast with wall". This keeps a real sticker from merging with a wall
 // that is lit in almost the same colour (e.g. a blue sticker under blue projector light).
 const PIXEL_CONTRAST = .6;
+// Real circle test (against reflections, which can have any colour but rarely a round, sharp edge):
+//   maxRadialVar = edge pixels must all be about the same distance from the centre (spread / mean radius)
+//   minEdgeAround = share of 16 directions in which inside and outside clearly differ (edge all the way round)
+//   minSharp      = how much of the colour change happens right at the edge (sticker = hard edge, glow = soft)
+const CIRCLE = { maxRadialVar: .2, minEdgeAround: .8, minSharp: .7, edgeContrast: .6 };
 const SHAPE = {
     wall: { minAsp: .8, minFill: .65, maxFill: .9 },
     camera: { minAsp: .6, minFill: .5, maxFill: 1 },
@@ -135,14 +140,17 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
         }
     }
     const amin = +$('amin').value;
-    const seen = new Uint8Array(W * Ht), st = new Int32Array(W * Ht), out = [], rej = [];
+    const seen = new Uint8Array(W * Ht), st = new Int32Array(W * Ht), edge = new Int32Array(W * Ht), out = [];
+    const colDist = (p, q) => Math.hypot(px[p] - px[q], px[p + 1] - px[q + 1], px[p + 2] - px[q + 2]);
     for (let s = 0; s < W * Ht; s++) {
         if (!m[s] || seen[s]) continue;
-        const cls = m[s]; let sp = 0; st[sp++] = s; seen[s] = 1;
+        const cls = m[s]; let sp = 0, ne = 0; st[sp++] = s; seen[s] = 1;
         let a = 0, sx = 0, sy = 0, sr = 0, sg = 0, sb = 0, x0 = W, x1 = 0, y0 = Ht, y1 = 0;
         while (sp) {
             const i = st[--sp], x = i % W, y = (i / W) | 0;
             a++; sx += x; sy += y; sr += px[i * 4]; sg += px[i * 4 + 1]; sb += px[i * 4 + 2];
+            // edge pixel: at least one neighbour is not part of this blob
+            if (x === 0 || x === W - 1 || y === 0 || y === Ht - 1 || m[i - 1] !== cls || m[i + 1] !== cls || m[i - W] !== cls || m[i + W] !== cls) edge[ne++] = i;
             if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
             if (x > 0 && m[i - 1] === cls && !seen[i - 1]) { seen[i - 1] = 1; st[sp++] = i - 1; }
             if (x < W - 1 && m[i + 1] === cls && !seen[i + 1]) { seen[i + 1] = 1; st[sp++] = i + 1; }
@@ -166,10 +174,33 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
             }
         const contrast = n ? Math.hypot(sr / a - rr / n, sg / a - rg / n, sb / a - rb / n) : 0;
         const dot = [(cx + .5) * k, (cy + .5) * k, R * k, PALETTE[cls - 1].name];
-        if (n < RING.minSamples || same / n > RING.maxSame || contrast < cmin) { rej.push(dot); continue; }
+        if (n < RING.minSamples || same / n > RING.maxSame || contrast < cmin) continue;
+        // real circle 1: round edge (skipped for tiny blobs, where pixels are too coarse to judge)
+        if (R >= 3) {
+            let sd = 0, sd2 = 0;
+            for (let q = 0; q < ne; q++) { const d = Math.hypot(edge[q] % W - cx, ((edge[q] / W) | 0) - cy); sd += d; sd2 += d * d; }
+            const md = sd / ne;
+            if (Math.sqrt(Math.max(0, sd2 / ne - md * md)) / md > CIRCLE.maxRadialVar) continue;
+        }
+        // real circle 2 + 3: in 16 directions compare just inside with just outside (edge all round),
+        // and how much of the change from centre to far outside happens at the edge (sharp edge)
+        const at = (r, ang) => {
+            const x = Math.round(cx + Math.cos(ang) * r), y = Math.round(cy + Math.sin(ang) * r);
+            return x < 0 || y < 0 || x >= W || y >= Ht ? -1 : (y * W + x) * 4;
+        };
+        let dirs = 0, edgeOk = 0, near = 0, far = 0;
+        for (let t = 0; t < 16; t++) {
+            const ang = t * Math.PI / 8;
+            const i1 = at(R * .6, ang), o1 = at(R * 1.4 + 1, ang), i2 = at(R * .3, ang), o2 = at(R * 2.4 + 2, ang);
+            if (i1 < 0 || o1 < 0 || i2 < 0 || o2 < 0) continue;
+            dirs++;
+            const dn = colDist(i1, o1);
+            if (dn >= cmin * CIRCLE.edgeContrast) edgeOk++;
+            near += dn; far += colDist(i2, o2);
+        }
+        if (dirs < 8 || edgeOk / dirs < CIRCLE.minEdgeAround || near < far * CIRCLE.minSharp) continue;
         out.push(dot);
     }
-    rejected = rej;
     return out;
 }
 
