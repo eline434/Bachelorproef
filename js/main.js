@@ -1,10 +1,4 @@
 const $ = id => document.getElementById(id);
-function hueOf([r, g, b]) {
-    const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
-    if (!d) return 0;
-    let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    h *= 60; return h < 0 ? h + 360 : h;
-}
 const hueDist = (a, b) => { const x = Math.abs(a - b) % 360; return x > 180 ? 360 - x : x; };
 const hexToRgb = hex => { const v = parseInt(hex.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
 const video = document.createElement('video'); video.playsInline = true; video.muted = true;
@@ -79,30 +73,38 @@ function setH(newH) {           // change calibration, keep stickers fixed in th
 /* ---------- sticker detection (OpenCV.js) ----------
    src is the image to search in (the rectified wall when calibrated, the raw camera otherwise),
    sw x sh its size. Returns [x, y, radius, colour name] in src pixels.
-   1. COLOUR MASKS: for every active database colour, OpenCV marks the pixels that have that colour
-      (HSV range around the colour's hue), then cleans the mask: "open" removes loose specks,
-      "close" fills small gaps (a glare spot, a projected line running over the sticker).
-      Working on colour instead of grey means a sticker stands out even when it is as bright as the wall.
+   The camera does not show the stickers' real colours: auto white balance, dim light and projector light
+   tint the white wall and make the stickers look greyish. So the colour is not used to FIND a sticker,
+   only to NAME it, and it is measured relative to the wall right next to it.
+   1. DIFFERENT FROM THE WALL: a median blur with a window larger than a sticker gives the "empty wall"
+      (stickers disappear, light and wall colour stay). Every pixel that differs enough from that
+      (Lab colour difference, "Difference from wall" slider) goes into one mask, which is then cleaned:
+      "open" removes loose specks, "close" fills small gaps (a projected line running over a sticker).
    2. RECOGNITION with OpenCV:
-      - "dots" method (recommended): contours in each colour mask, and every contour has to pass ALL circle tests:
+      - "dots" method (recommended): contours in the mask, and every contour has to pass ALL circle tests:
           size        radius between Min and Max radius
           roundness   4π·area / perimeter² (1 = perfect circle, a square ≈ 0.785)
           fill        area / area of the smallest circle around it (a circle fills it, a blob or a tail doesn't)
           solidity    area / area of its convex hull (dents, peanut shapes and merged dots fail)
           ellipse     short / long axis of the best-fitting ellipse (stretched shapes fail)
-      - "hough" method: Hough circle transform on the grey image, only kept when the circle is filled with
-        one database colour.
-   3. CHECKS around each circle: the inside must be mostly one database colour (that decides the colour),
-      and the ring just around it must NOT be that colour (otherwise it is a piece of a coloured wall or a
-      reflection, not a sticker).
+      - "hough" method: Hough circle transform on the grey image.
+   3. CHECKS around each circle: the inside must be mostly different from the wall, the ring just around it
+      must be mostly wall (a sticker stands on its own).
+   4. COLOUR: the average colour inside, divided by the wall colour next to it (the wall is white, so this
+      undoes the tint and the exposure), gives the sticker's real colour. It gets the database colour whose
+      hue (angle in the Lab a/b plane) is closest. Too grey (dirt, shadow, a hole in the wall) or no colour
+      close enough: rejected. Hue is used rather than the exact colour because the camera always washes
+      colours out a bit, which lowers the saturation but keeps the hue.
    On the rectified wall stickers are true circles, so the tests are strict there; on the raw (tilted) camera
    image they look like ovals, so they are looser. */
 const SHAPE = {
     wall: { roundLoss: 0, minFill: .7, minSolid: .9, minAxis: .75 },
     camera: { roundLoss: .2, minFill: .45, minSolid: .85, minAxis: .5 },
 };
-const INSIDE = { part: .6, minShare: .6 };                 // look at the inner 60 % of the radius; 60 % of it must be the colour
-const RING = { inner: 1.5, outer: 2.3, maxShare: .25, minSamples: 8 };   // ring at 1.5–2.3 × radius: at most 25 % may be the colour
+const INSIDE = { part: .6, minShare: .6 };                 // look at the inner 60 % of the radius; 60 % of it must differ from the wall
+const RING = { inner: 1.5, outer: 2.3, maxShare: .25, minSamples: 8 };   // ring at 1.5–2.3 × radius: at most 25 % may differ from the wall
+const HUE = { maxDiff: 45 };                               // degrees: how far the sticker's hue may be from the database colour
+let rejected = [];                                         // last frame's round blobs that got no colour (drawn as red rings)
 let cvReady = false;
 // Wait until OpenCV.js is fully loaded (it is big, so this can take a few seconds).
 (async function waitForOpenCv() {
@@ -123,59 +125,90 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
     const act = PALETTE.filter(c => !c.grey && !disabledColours.has(c.name));
     if (!act.length) return [];
 
-    const rgba = cv.matFromImageData(img), rgb = new cv.Mat(), hsv = new cv.Mat(), masks = [];
-    const found = [];
+    const rgba = cv.matFromImageData(img), rgb = new cv.Mat(), wall = new cv.Mat();
+    let fg = null;
+    const found = [], keep = [];
+    rejected = [];
     try {
         cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB);
-        cv.cvtColor(rgb, hsv, cv.COLOR_RGB2HSV);
-        act.forEach(c => masks.push(colourMask(hsv, c)));
-        if ($('method').value === 'hough') {
-            found.push(...findHough(rgba, minR, maxR));
-        } else {
-            masks.forEach(m => found.push(...findDots(m, minR, maxR, shape)));
-        }
-        // 3. colour inside + ring around, read straight from the masks
-        const md = masks.map(m => m.data);
-        const keep = [];
+        // the empty wall: median window about 3 sticker radii, odd, 15..75 px
+        let ks = Math.round(Math.min(75, Math.max(15, maxR * 3))); if (!(ks & 1)) ks++;
+        cv.medianBlur(rgb, wall, ks);
+        fg = wallDiffMask(rgb, wall);
+        if ($('method').value === 'hough') found.push(...findHough(rgba, minR, maxR));
+        else found.push(...findDots(fg, minR, maxR, shape));
+
+        const fd = fg.data, px = img.data, wp = wall.data;
         found.forEach(f => {
-            const shares = md.map(d => share(d, W, Ht, f.x, f.y, 0, Math.max(1, f.r * INSIDE.part)));
-            const best = shares.indexOf(Math.max(...shares));
-            if (shares[best] < INSIDE.minShare) return;   // not clearly one database colour
-            const ring = share(md[best], W, Ht, f.x, f.y, f.r * RING.inner + 1, f.r * RING.outer + 2, RING.minSamples);
-            if (ring === null || ring > RING.maxShare) return;   // the wall around has the same colour: no sticker
-            keep.push({ ...f, colour: act[best].name, score: shares[best] });
+            if (share(fd, W, Ht, f.x, f.y, 0, Math.max(1, f.r * INSIDE.part)) < INSIDE.minShare) return;
+            const ring = share(fd, W, Ht, f.x, f.y, f.r * RING.inner + 1, f.r * RING.outer + 2, RING.minSamples);
+            if (ring === null || ring > RING.maxShare) return;   // not on its own: part of something bigger
+            const colour = classify(px, wp, W, Ht, f, act);
+            if (colour) keep.push({ ...f, colour: colour.name, score: colour.score });
+            else rejected.push([f.x * k, f.y * k, f.r * k]);
         });
-        // the same sticker can be found twice (Hough, or two neighbouring colours): keep the best one
-        keep.sort((p, q) => q.score - p.score);
-        const out = [];
-        keep.forEach(f => {
-            if (out.some(o => Math.hypot(o[0] / k - f.x, o[1] / k - f.y) < Math.max(f.r, o[2] / k))) return;
-            out.push([f.x * k, f.y * k, f.r * k, f.colour]);
-        });
-        return out;
     } finally {   // OpenCV memory has to be freed by hand
-        rgba.delete(); rgb.delete(); hsv.delete(); masks.forEach(m => m.delete());
+        rgba.delete(); rgb.delete(); wall.delete(); if (fg) fg.delete();
+    }
+    // the same sticker can be found twice (Hough): keep the best one
+    keep.sort((p, q) => q.score - p.score);
+    const out = [];
+    keep.forEach(f => {
+        if (out.some(o => Math.hypot(o[0] / k - f.x, o[1] / k - f.y) < Math.max(f.r, o[2] / k))) return;
+        out.push([f.x * k, f.y * k, f.r * k, f.colour]);
+    });
+    return out;
+}
+// 1. Mask (255 = differs from the wall). Lab difference; brightness counts half, because shadows and
+//    projector light change mostly the brightness, while a sticker also changes the colour.
+function wallDiffMask(rgb, wall) {
+    const a = new cv.Mat(), b = new cv.Mat(), diff = new cv.Mat(), ch = new cv.MatVector(), sum = new cv.Mat(), mask = new cv.Mat();
+    try {
+        cv.cvtColor(rgb, a, cv.COLOR_RGB2Lab);
+        cv.cvtColor(wall, b, cv.COLOR_RGB2Lab);
+        cv.absdiff(a, b, diff);
+        cv.split(diff, ch);
+        cv.addWeighted(ch.get(1), 1, ch.get(2), 1, 0, sum);    // colour difference (saturates at 255)
+        const L = ch.get(0); cv.addWeighted(sum, 1, L, .5, 0, sum); L.delete();
+        cv.threshold(sum, mask, +$('diff').value, 255, cv.THRESH_BINARY);
+        const kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3));
+        cv.morphologyEx(mask, mask, cv.MORPH_OPEN, kernel);    // remove loose specks
+        cv.morphologyEx(mask, mask, cv.MORPH_CLOSE, kernel);   // fill small gaps
+        kernel.delete();
+        return mask.clone();
+    } finally {
+        for (let i = 0; i < ch.size(); i++) ch.get(i).delete();
+        a.delete(); b.delete(); diff.delete(); ch.delete(); sum.delete(); mask.delete();
     }
 }
-// 1. Mask (255 = this colour) for one database colour. OpenCV hue runs 0..180 (half degrees).
-function colourMask(hsv, c) {
-    const h = c.hue / 2, tol = c.tolerance / 2, sMin = +$('smin').value / 100 * 255, vMin = c.minBright * 255;
-    const range = (lo, hi) => {
-        const m = new cv.Mat(), low = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [lo, sMin, vMin, 0]);
-        const high = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [hi, 255, 255, 255]);
-        cv.inRange(hsv, low, high, m); low.delete(); high.delete(); return m;
-    };
-    let mask = range(Math.max(0, h - tol), Math.min(180, h + tol));
-    // hue wraps around (red sits at both 0 and 180): add the part on the other side
-    const wrap = h - tol < 0 ? range(180 + (h - tol), 180) : h + tol > 180 ? range(0, h + tol - 180) : null;
-    if (wrap) { cv.bitwise_or(mask, wrap, mask); wrap.delete(); }
-    const kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3));
-    cv.morphologyEx(mask, mask, cv.MORPH_OPEN, kernel);    // remove loose specks
-    cv.morphologyEx(mask, mask, cv.MORPH_CLOSE, kernel);   // fill small gaps
-    kernel.delete();
-    return mask;
+// 4. Name the sticker: average colour inside / wall colour at the centre, then the closest database hue.
+function classify(px, wp, W, Ht, f, act) {
+    const r1 = Math.max(1, f.r * INSIDE.part);
+    let n = 0, R = 0, G = 0, B = 0;
+    for (let y = Math.max(0, Math.floor(f.y - r1)); y <= Math.min(Ht - 1, Math.ceil(f.y + r1)); y++)
+        for (let x = Math.max(0, Math.floor(f.x - r1)); x <= Math.min(W - 1, Math.ceil(f.x + r1)); x++) {
+            if ((x + .5 - f.x) ** 2 + (y + .5 - f.y) ** 2 > r1 * r1) continue;
+            const i = (y * W + x) * 4; R += px[i]; G += px[i + 1]; B += px[i + 2]; n++;
+        }
+    if (!n) return null;
+    const cx = Math.min(W - 1, f.x | 0), cy = Math.min(Ht - 1, f.y | 0), w = (cy * W + cx) * 3;
+    const fix = (v, ref) => Math.min(255, v / n / Math.max(20, ref) * 255);   // the wall becomes pure white
+    const [, a, b] = rgbToLab([fix(R, wp[w]), fix(G, wp[w + 1]), fix(B, wp[w + 2])]);
+    if (Math.hypot(a, b) < +$('chroma').value) return null;   // too grey to be one of the stickers
+    const hue = Math.atan2(b, a) * 180 / Math.PI;
+    let best = null, bd = HUE.maxDiff;
+    act.forEach(c => { const d = hueDist(hue, c.labHue); if (d < bd) { bd = d; best = c; } });
+    return best && { name: best.name, score: 1 - bd / HUE.maxDiff };
 }
-// 2a. Contours in one colour mask that pass every circle test (see the comment above detect).
+// sRGB (0..255) -> CIE Lab (D65): L 0..100, a and b roughly -128..127
+function rgbToLab([r, g, b]) {
+    const lin = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    const R = lin(r), G = lin(g), B = lin(b);
+    const f = t => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+    const x = f((R * .4124 + G * .3576 + B * .1805) / .95047), y = f(R * .2126 + G * .7152 + B * .0722), z = f((R * .0193 + G * .1192 + B * .9505) / 1.08883);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+// 2a. Contours in the mask that pass every circle test (see the comment above detect).
 function findDots(mask, minR, maxR, shape) {
     const contours = new cv.MatVector(), hierarchy = new cv.Mat(), result = [];
     const minRound = $('round').value / 100 - shape.roundLoss;
@@ -204,7 +237,7 @@ function findDots(mask, minR, maxR, shape) {
     } finally { contours.delete(); hierarchy.delete(); }
     return result;
 }
-// 2b. Hough circle transform on the grey image (the colour check in detect() decides which ones are stickers).
+// 2b. Hough circle transform on the grey image (the checks in detect() decide which ones are stickers).
 function findHough(rgba, minR, maxR) {
     const gray = new cv.Mat(), circles = new cv.Mat(), result = [];
     try {
@@ -457,10 +490,9 @@ const label = name => name.charAt(0).toUpperCase() + name.slice(1);
 function setPalette(list) {
     PALETTE = list.map(c => {
         const rgb = hexToRgb(c.hex), mx = Math.max(...rgb), mn = Math.min(...rgb);
-        // a colour with (almost) no saturation has no usable hue, so it can't be detected
-        // detection settings: from config.js by name, otherwise the defaults
-        const det = { ...COLOUR_DEFAULTS, ...COLOURS.find(k => k.name === c.name) };
-        return { name: c.name, hex: c.hex, category: c.category ?? null, tolerance: +det.tolerance, minBright: +det.minBright, hue: hueOf(rgb), grey: !mx || (mx - mn) / mx < .2 };
+        // a colour with (almost) no saturation has no usable hue, so it can't be told apart from the white wall
+        const [, a, b] = rgbToLab(rgb);
+        return { name: c.name, hex: c.hex, category: c.category ?? null, labHue: Math.atan2(b, a) * 180 / Math.PI, grey: !mx || (mx - mn) / mx < .15 };
     });
     PAL_BY_NAME = new Map(PALETTE.map(c => [c.name, c]));
     buildColourControls();
@@ -690,6 +722,10 @@ function frame() {
         drawRegistry(rctx, spc, 5);
         // yellow rings: candidates being checked, drawn on the straight-on view where they are detected
         const hold = +$('hold').value * 1000;
+        rctx.lineWidth = 2; rctx.strokeStyle = '#ffd400';
+        // red rings: round blobs found this frame whose colour matches no database colour
+        rctx.lineWidth = 1; rctx.strokeStyle = '#ff3b30';
+        rejected.forEach(([x, y, r]) => { rctx.beginPath(); rctx.arc(x, y, r + 3, 0, 7); rctx.stroke(); });
         rctx.lineWidth = 2; rctx.strokeStyle = '#ffd400';
         cands.forEach(c => {
             const age = now - c.t0; if (age < 250) return;

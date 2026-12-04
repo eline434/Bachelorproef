@@ -20,13 +20,14 @@
         <button id="reset">Un-calibrate</button>
         <button id="clear">Clear stickers and lines</button>
         <span id="colourToggles" class="toggles"><!-- one checkbox per colour, built by main.js --></span>
-        <label>Colour strength<input type="range" id="smin" min="15" max="80" value="35"></label>
+        <label>Difference from wall<input type="range" id="diff" min="5" max="80" value="20"></label>
+        <label>Min. colour<input type="range" id="chroma" min="2" max="40" value="10"></label>
         <label>Recognition<select id="method">
                 <option value="dots">Filled dots (contours, recommended)</option>
                 <option value="hough">Circles / rings (Hough)</option>
             </select></label>
-        <label>Min radius<input type="range" id="minR" min="2" max="100" value="4"></label>
-        <label>Max radius<input type="range" id="maxR" min="5" max="300" value="40"></label>
+        <label>Min radius<input type="range" id="minR" min="1" max="100" step="0.5" value="3"></label>
+        <label>Max radius<input type="range" id="maxR" min="5" max="300" value="20"></label>
         <label>Roundness (dots)<input type="range" id="round" min="50" max="95" value="75"></label>
         <label>Hough sensitivity (lower = more)<input type="range" id="acc" min="10" max="80" value="30"></label>
         <label>Hold still for (s)<input type="range" id="hold" min="0.3" max="5" step="0.1" value="1.5"></label>
@@ -46,7 +47,7 @@
             </figcaption>
         </figure>
         <figure><canvas id="rect" width="480" height="320"></canvas>
-            <figcaption>Wall seen straight-on (after homography). Stickers are detected here: yellow rings are candidates being checked, filled dots are confirmed stickers.</figcaption>
+            <figcaption>Wall seen straight-on (after homography). Stickers are detected here: yellow rings are candidates being checked, filled dots are confirmed stickers, thin red rings are round spots whose colour matches no database colour.</figcaption>
         </figure>
     </div>
     <p style="margin:14px 0 4px;font-size:13px;color:var(--mute)">Homography H (wall → camera)</p>

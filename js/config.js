@@ -1,19 +1,16 @@
 /* ---------- STICKER COLOURS ----------
    The colours to recognise (name + hex) come from the Supabase table "dot_counts" (see supabase/dot_counts.sql).
-   Add or change a colour there: the app picks it up by itself.
-   The list below is used for two things:
-   1. fallback colours when there is no database connection
-   2. detection settings per colour name (also for colours from the database):
-      tolerance = how far the hue may deviate (in degrees, larger = more forgiving)
-      minBright = minimum brightness 0..1 (higher = ignore darker pixels)
-   A colour from the database that isn't listed here uses COLOUR_DEFAULTS.
-   Detection works on hue, so a colour needs to be clearly coloured: white, grey and black can't be detected. */
+   Add or change a colour there: the app picks it up by itself. The list below is only the fallback
+   when there is no database connection.
+   A sticker is found because it differs from the wall, then gets the colour whose HUE is closest
+   (the camera washes colours out, but keeps the hue). So colours need clearly different hues;
+   white, grey and black can't be told apart from the wall. */
 const COLOURS = [
-    { name: 'blue', hex: '#0040FF', tolerance: 30, minBright: .25 },
-    { name: 'pink', hex: '#FF008A', tolerance: 23, minBright: .45 },
-    { name: 'yellow', hex: '#D9B900', tolerance: 23, minBright: .45 },
+    { name: 'purple', hex: '#7A5CFF' },
+    { name: 'pink', hex: '#FF6FB5' },
+    { name: 'yellowgreen', hex: '#D6F57A' },
+    { name: 'teal', hex: '#AEEDE2' },
 ];
-const COLOUR_DEFAULTS = { tolerance: 25, minBright: .35 };
 // How often the app checks the database for new or changed colours (seconds).
 const COLOUR_REFRESH_S = 10;
 
