@@ -29,3 +29,21 @@ const CHESS = { cols: 15, rows: 9 };
    max = no sticker ever gets more than this many lines
    growMs = how long a new line takes to grow from one sticker to the other (milliseconds, 0 = no animation) */
 const LINES = { min: 2, max: 7, growMs: 600 };
+
+/* ---------- SHAPES THAT LIGHT UP ----------
+   Now and then a closed shape in the web of lines (a triangle or a four-sided shape) lights up softly,
+   fades in and fades out again. Only shapes whose lines are fully grown are picked.
+   minGapS / maxGapS = random pause between two shapes (seconds)
+   showMs = how long one shape stays lit, fade in + fade out included (milliseconds)
+   Only the inside of the shape lights up; the lines themselves don't change.
+   glow = brightness of the glow along the inside of the edges (0..1)
+   glowSize = how far the glow reaches into the shape (part of the distance from the middle to the nearest edge)
+   fill = brightness of the soft light filling the whole shape (0..1, 0 = only the edge glow)
+   colour = colour of the light
+   wall = different look for the wall window (projector). Anything listed here replaces the value above
+          for the wall window only; anything left out stays the same as on the screen views. */
+const SHAPES = {
+    minGapS: 4, maxGapS: 10, showMs: 3000,
+    glow: .8, glowSize: .7, fill: .12, colour: '#ffffff',
+    wall: { glow: .5, glowSize: .5, fill: .05 },
+};

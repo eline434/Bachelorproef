@@ -175,6 +175,101 @@ function setLines(newLines) {
     [...lineBorn.keys()].forEach(k => { if (!keep.has(k)) lineBorn.delete(k); });
     lines = newLines;
 }
+
+/* ---------- shapes that light up ----------
+   Now and then one closed shape in the line web lights up softly (see SHAPES in config.js).
+   Shapes are triangles (3 stickers all connected to each other) and four-sided shapes
+   (4 stickers in a ring, without a diagonal inside and without crossing sides). */
+function findShapes(now) {
+    // only lines that are fully grown, so a shape never lights up half-drawn
+    const grown = lines.filter(l => now - (lineBorn.get(lineKey(l)) ?? 0) >= LINES.growMs);
+    const adj = new Map(stickers.map(s => [s.id, new Set()]));
+    grown.forEach(([a, b]) => { adj.get(a)?.add(b); adj.get(b)?.add(a); });
+    const at = new Map(stickers.map(s => [s.id, spc(s.n)]));
+    const linked = (a, b) => adj.get(a).has(b);
+    const shapes = [];
+    for (const [a, nA] of adj) {
+        for (const b of nA) {
+            if (b <= a) continue;
+            for (const c of adj.get(b)) {
+                // triangle a-b-c (a < b < c, so every triangle is found once)
+                if (c > b && linked(a, c)) shapes.push([a, b, c]);
+            }
+        }
+        // four-sided a-b-c-d: a is the smallest id, b and d are neighbours of a (b < d), c is a shared neighbour of b and d
+        const nb = [...nA].filter(x => x > a);
+        for (let i = 0; i < nb.length; i++) for (let j = i + 1; j < nb.length; j++) {
+            const b = Math.min(nb[i], nb[j]), d = Math.max(nb[i], nb[j]);
+            if (linked(b, d)) continue;                      // diagonal b-d: that's two triangles, not one shape
+            for (const c of adj.get(b)) {
+                if (c <= a || c === d || !linked(d, c) || linked(a, c)) continue;   // diagonal a-c: same
+                const P = [a, b, c, d].map(id => at.get(id));
+                if (crosses(P[0], P[1], P[2], P[3]) || crosses(P[1], P[2], P[3], P[0])) continue;   // bow tie
+                shapes.push([a, b, c, d]);
+            }
+        }
+    }
+    return shapes;
+}
+// true when segment p1-p2 crosses segment p3-p4
+function crosses(p1, p2, p3, p4) {
+    const side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    return side(p1, p2, p3) * side(p1, p2, p4) < 0 && side(p3, p4, p1) * side(p3, p4, p2) < 0;
+}
+let litShape = null;   // { ids: [...], t0 } = the shape that is lit right now
+let nextShapeAt = 0;   // time at which the next shape may light up
+const shapeGap = () => (SHAPES.minGapS + Math.random() * (SHAPES.maxGapS - SHAPES.minGapS)) * 1000;
+// Called once per frame: ends the current shape when its time is up, and starts a new one when it's time.
+function updateShapes(now) {
+    if (litShape && (now - litShape.t0 > SHAPES.showMs || !litShape.ids.every(id => stickers.some(s => s.id === id)))) {
+        litShape = null; nextShapeAt = now + shapeGap();
+    }
+    if (litShape || now < nextShapeAt) return;
+    const shapes = findShapes(now);
+    if (!shapes.length) { nextShapeAt = now + 1000; return; }   // nothing closed yet: look again in a second
+    litShape = { ids: shapes[Math.floor(Math.random() * shapes.length)], t0: now };
+}
+// Draws the lit shape: only its inside lights up, fading in and out (sine curve). The lines stay as they are.
+// The light is an inner glow: bright along the edges, fading softly towards the middle, on top of a faint fill.
+// Everything is clipped to the shape, so no light spills outside it.
+// look = { glow, glowSize, fill, colour }: SHAPES for the screen views, SHAPES + SHAPES.wall for the wall window.
+function drawShape(ctx, pos, look) {
+    if (!litShape) return;
+    const byId = new Map(stickers.map(s => [s.id, s]));
+    if (!litShape.ids.every(id => byId.has(id))) return;
+    const k = Math.sin(Math.PI * Math.min(1, (performance.now() - litShape.t0) / SHAPES.showMs));
+    if (k <= 0) return;
+    const P = litShape.ids.map(id => pos(byId.get(id).n));
+    const [r, g, b] = hexToRgb(look.colour);
+    // size of the glow: a part of the distance from the shape's middle to its nearest edge
+    const cx = P.reduce((t, p) => t + p[0], 0) / P.length, cy = P.reduce((t, p) => t + p[1], 0) / P.length;
+    const inner = Math.min(...P.map((p, i) => distToSegment([cx, cy], p, P[(i + 1) % P.length])));
+    const reach = Math.max(2, inner * look.glowSize);
+    const outline = () => { ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); };
+    ctx.save();
+    outline(); ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';   // add light, like a projector does
+    // 1. faint fill, a bit brighter in the middle
+    if (look.fill > 0) {
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, inner * 2);
+        grad.addColorStop(0, `rgba(${r},${g},${b},${look.fill * k})`);
+        grad.addColorStop(1, `rgba(${r},${g},${b},${look.fill * k * .4})`);
+        ctx.fillStyle = grad; outline(); ctx.fill();
+    }
+    // 2. inner glow: many thin layers along the edges, from wide and faint to narrow. They add up to a smooth
+    //    gradient that is brightest at the edge (the clip keeps only the inside half). Unlike a canvas shadow blur,
+    //    this looks the same on a small screen view and on a large projector window.
+    const layers = 12;
+    ctx.strokeStyle = `rgba(${r},${g},${b},${look.glow * k / layers * 2.2})`; ctx.lineJoin = 'round';
+    for (let i = layers; i > 0; i--) { ctx.lineWidth = 2 * reach * (i / layers) ** 1.6; outline(); ctx.stroke(); }
+    ctx.restore();
+}
+// shortest distance from point p to the segment a-b
+function distToSegment(p, a, b) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
 function track(now) {
     const hold = +$('hold').value * 1000, tol = 0.015 * RW;
     const stW = stickers.map(s => spc(s.n));   // stickers in wall pixels
@@ -479,8 +574,10 @@ loadColours();
 if (DB_KEY && !SECRET_KEY) setInterval(loadColours, COLOUR_REFRESH_S * 1000);
 // lw scales the line widths. showDots = false draws only the lines (used for the projector,
 // where the real stickers are already on the wall, so drawn dots would cover them).
-function drawRegistry(ctx, pos, r, lw = 1, showDots = true) {
+// look = how a lit shape looks (the wall window passes its own settings, see SHAPES.wall).
+function drawRegistry(ctx, pos, r, lw = 1, showDots = true, look = SHAPES) {
     const byId = new Map(stickers.map(s => [s.id, s]));
+    drawShape(ctx, pos, look);   // lit shape first, so the lines are drawn on top of it
     ctx.beginPath();
     const now = performance.now();
     lines.forEach(l => {
@@ -531,7 +628,7 @@ function drawWallWindow() {
         if (+$('aspect').value !== a) { $('aspect').value = a; chessT0 = performance.now(); }   // window resized: wait for the new board
         drawChess(wallCtx, ox, oy, s); return;
     }
-    drawRegistry(wallCtx, n => [ox + n[0] * ww * s, oy + n[1] * wh * s], 5 * s, s, false);
+    drawRegistry(wallCtx, n => [ox + n[0] * ww * s, oy + n[1] * wh * s], 5 * s, s, false, { ...SHAPES, ...SHAPES.wall });
 }
 function frame() {
     requestAnimationFrame(frame);
@@ -569,6 +666,7 @@ function frame() {
             else $('status').textContent = `Looking for the chessboard: ${res}. The camera must see the whole board.`;
         }
     }
+    updateShapes(now);
     if (chessOn) { vctx.fillStyle = '#00e5ff'; chessSeen.forEach(p => { vctx.beginPath(); vctx.arc(p[0], p[1], 4, 0, 7); vctx.fill(); }); }
     drawRegistry(vctx, toPx, 5);   // confirmed stickers, projected onto the camera view for reference
     vctx.lineWidth = 2; vctx.strokeStyle = '#ffd400';
