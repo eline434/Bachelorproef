@@ -159,17 +159,31 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
     });
     return out;
 }
+// An error in detection must never stop the frame loop (drawing, tracking, the wall window):
+// show it in the status line and carry on without dots for this frame.
+function safeDetect(...args) {
+    try { return detect(...args); }
+    catch (err) {
+        const msg = typeof err === 'number' && window.cv?.exceptionFromPtr ? cv.exceptionFromPtr(err).msg : err?.message || err;
+        dbNote('Detection error: ' + msg, 3000);
+        console.error(err);
+        return [];
+    }
+}
 // 1. Mask (255 = differs from the wall). Lab difference; brightness counts half, because shadows and
 //    projector light change mostly the brightness, while a sticker also changes the colour.
 function wallDiffMask(rgb, wall) {
     const a = new cv.Mat(), b = new cv.Mat(), diff = new cv.Mat(), ch = new cv.MatVector(), sum = new cv.Mat(), mask = new cv.Mat();
+    const parts = [];   // ch.get(i) makes a NEW Mat every call, which has to be deleted: get each channel once
     try {
         cv.cvtColor(rgb, a, cv.COLOR_RGB2Lab);
         cv.cvtColor(wall, b, cv.COLOR_RGB2Lab);
         cv.absdiff(a, b, diff);
         cv.split(diff, ch);
-        cv.addWeighted(ch.get(1), 1, ch.get(2), 1, 0, sum);    // colour difference (saturates at 255)
-        const L = ch.get(0); cv.addWeighted(sum, 1, L, .5, 0, sum); L.delete();
+        for (let i = 0; i < 3; i++) parts.push(ch.get(i));
+        const [L, A, B] = parts;
+        cv.addWeighted(A, 1, B, 1, 0, sum);                    // colour difference (saturates at 255)
+        cv.addWeighted(sum, 1, L, .5, 0, sum);
         cv.threshold(sum, mask, +$('diff').value, 255, cv.THRESH_BINARY);
         const kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3));
         cv.morphologyEx(mask, mask, cv.MORPH_OPEN, kernel);    // remove loose specks
@@ -177,7 +191,7 @@ function wallDiffMask(rgb, wall) {
         kernel.delete();
         return mask.clone();
     } finally {
-        for (let i = 0; i < ch.size(); i++) ch.get(i).delete();
+        parts.forEach(m => m.delete());
         a.delete(); b.delete(); diff.delete(); ch.delete(); sum.delete(); mask.delete();
     }
 }
@@ -693,11 +707,11 @@ function frame() {
         }
         rctx.putImageData(out, 0, 0);
         // 2. detect and track stickers ONLY in the rectified (straight-on) wall image, in wall pixels
-        dots = detect(rect, RW, RH, SHAPE.wall);
+        dots = safeDetect(rect, RW, RH, SHAPE.wall);
         track(now);
     } else {
         // not calibrated: no sticker detection. While calibrating, dots are only used to snap the corner clicks.
-        dots = calibrating ? detect(video, VW, VH, SHAPE.camera) : [];
+        dots = calibrating ? safeDetect(video, VW, VH, SHAPE.camera) : [];
         cands = [];
         // chessboard: give the wall window a moment to show the board, then try a few times per second,
         // alternating the size of the brightness window so both small and large squares are found
