@@ -9,9 +9,9 @@
    A colour from the database that isn't listed here uses COLOUR_DEFAULTS.
    Detection works on hue, so a colour needs to be clearly coloured: white, grey and black can't be detected. */
 const COLOURS = [
-    { name: 'blue', hex: '#0040FF', tolerance: 30, minBright: .25 },
-    { name: 'pink', hex: '#FF008A', tolerance: 23, minBright: .45 },
-    { name: 'yellow', hex: '#D9B900', tolerance: 23, minBright: .45 },
+   { name: 'blue', hex: '#0040FF', tolerance: 30, minBright: .25 },
+   { name: 'pink', hex: '#FF008A', tolerance: 23, minBright: .45 },
+   { name: 'yellow', hex: '#D9B900', tolerance: 23, minBright: .45 },
 ];
 const COLOUR_DEFAULTS = { tolerance: 25, minBright: .35 };
 // How often the app checks the database for new or changed colours (seconds).
@@ -43,7 +43,7 @@ const LINES = { min: 2, max: 7, growMs: 600 };
    wall = different look for the wall window (projector). Anything listed here replaces the value above
           for the wall window only; anything left out stays the same as on the screen views. */
 const SHAPES = {
-    minGapS: 4, maxGapS: 10, showMs: 3000,
-    glow: .8, glowSize: .7, fill: .12, colour: '#ffffff',
-    wall: { glow: .5, glowSize: .5, fill: .05 },
+   minGapS: 1, maxGapS: 6, showMs: 3000,
+   glow: .8, glowSize: .7, fill: .12, colour: '#ffffff',
+   wall: { glow: .5, glowSize: .5, fill: .05 },
 };
