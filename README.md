@@ -133,7 +133,8 @@ dot tunnel/
     ├── config.js            Fallback colours, chessboard size, line settings (global constants)
     ├── supabase.example.js  Template for the Supabase settings
     ├── supabase.local.js    Your Supabase URL, key and login (not in git)
-    └── main.js              All application logic
+    ├── drawing.js           Recognition (sticker detection, finding the chessboard) and all drawing
+    └── main.js              State, frame loop, tracking, lines, colours, database, buttons
 supabase/
 ├── schema.sql      dots table, security rules, realtime
 └── dot_counts.sql  colours with hex, category and count; trigger that keeps count up to date
@@ -151,24 +152,30 @@ webcam ──► camera canvas (#view)
                                    + circle test  filter
 ```
 
-### Modules in `main.js`
+### Modules
 
-| Part | Functions | Role |
-|---|---|---|
-| Colour helpers | `hueOf`, `hueDist`, `hexToRgb` | Convert colours to hue and compare hues for colour classification |
-| Colour list | `setPalette`, `buildColourControls`, `loadColours` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a counter per colour |
-| Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
-| Coordinate spaces | `toPx`, `fromPx`, `spc`, `setH` | Convert between normalised wall coordinates (0..1) and pixels; recalibrating keeps stickers in place |
-| Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4) |
-| Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
-| Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
-| Shapes | `findShapes`, `updateShapes`, `drawShape` | Now and then lights up a triangle or four-sided shape in the line web |
-| Chessboard calibration | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid`, `startChess`, `finishChess` | Adaptive threshold → square blobs → grid walk → point pairs → homography |
-| Manual calibration | click handler on `#view` | Four corner clicks → homography |
-| Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector: the chessboard, then only the lines (no dots, the real stickers are already on the wall) |
-| Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
-| Database | `getToken`, `dbRequest`, `saveSticker`, `clearDatabase` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), empties the table on clear |
-| Counting | `countPerColour`, `updateCounts` | Counts confirmed stickers per colour; only updated when the registry changes, not every frame |
+`drawing.js` is loaded before `main.js`. It only defines functions: they use the shared state in
+`main.js` (stickers, lines, `H`, canvases) when `main.js` calls them.
+
+| File | Part | Functions | Role |
+|---|---|---|---|
+| drawing.js | Colour helpers | `hueOf`, `hueDist` | Convert colours to hue and compare hues for colour classification |
+| drawing.js | Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4) |
+| drawing.js | Chessboard | `chessGeom`, `chessCells`, `drawChess`, `findChess`, `walkGrid` | Draws the board; finds it in the camera image: adaptive threshold → square blobs → grid walk → point pairs |
+| drawing.js | Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
+| drawing.js | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector: the chessboard, then only the lines (no dots, the real stickers are already on the wall) |
+| drawing.js | Shapes | `findShapes`, `updateShapes`, `drawShape` | Now and then lights up a triangle or four-sided shape in the line web |
+| main.js | Helpers | `$`, `hexToRgb` | Element lookup, hex colour to RGB |
+| main.js | Colour list | `setPalette`, `buildColourControls`, `loadColours` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a counter per colour |
+| main.js | Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
+| main.js | Coordinate spaces | `toPx`, `fromPx`, `spc`, `setH` | Convert between normalised wall coordinates (0..1) and pixels; recalibrating keeps stickers in place |
+| main.js | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
+| main.js | Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
+| main.js | Chessboard calibration | `startChess`, `stopChess`, `finishChess` | Shows the board, waits for `findChess`, turns the point pairs into the homography |
+| main.js | Manual calibration | click handler on `#view` | Four corner clicks → homography |
+| main.js | Frame loop | `frame` | Rectifies the wall, calls `detect` and `track`, then all the drawing |
+| main.js | Database | `getToken`, `dbRequest`, `saveSticker`, `clearDatabase` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), empties the table on clear |
+| main.js | Counting | `countPerColour`, `updateCounts` | Counts confirmed stickers per colour; only updated when the registry changes, not every frame |
 
 **Coordinate convention:** stickers are stored in normalised wall coordinates (0..1), so they stay
 correct when the calibration or window size changes. `H` maps wall to camera, and `Hinv` maps camera to wall.
