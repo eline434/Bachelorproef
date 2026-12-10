@@ -9,10 +9,6 @@
 </head>
 
 <body>
-    <h1>Dot wall homography</h1>
-    <p class="sub">Finds sticker dots on the wall, flattens the wall with a homography, and connects
-        nearby stickers with lines. Ignores anything that moves, such as pupils.</p>
-
     <div class="bar">
         <button class="main" id="start">Start webcam</button>
         <button id="chess">Calibrate with chessboard</button>
@@ -36,11 +32,13 @@
 
     <div class="views">
         <figure><canvas id="view" width="640" height="360"></canvas>
-            <figcaption>Camera view. Only used to calibrate the wall (chessboard or 4 corners); confirmed stickers are shown here for reference.
+            <figcaption>Camera view. Only used to calibrate the wall (chessboard or 4 corners); confirmed stickers are
+                shown here for reference.
             </figcaption>
         </figure>
         <figure><canvas id="rect" width="480" height="320"></canvas>
-            <figcaption>Wall seen straight-on (after homography). Stickers are detected here: yellow rings are candidates being checked, filled dots are confirmed stickers.</figcaption>
+            <figcaption>Wall seen straight-on (after homography). Stickers are detected here: yellow rings are
+                candidates being checked, filled dots are confirmed stickers.</figcaption>
         </figure>
     </div>
     <p style="margin:14px 0 4px;font-size:13px;color:var(--mute)">Homography H (wall → camera)</p>
@@ -51,6 +49,8 @@
     <script src="js/supabase.local.js"></script>
     <!-- recognition and drawing; uses the state in main.js when its functions are called -->
     <script src="js/drawing.js"></script>
+    <!-- calibration: chessboard or 4 corners -> homography H -->
+    <script src="js/calibration.js"></script>
     <script src="js/main.js"></script>
 </body>
 

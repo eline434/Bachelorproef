@@ -6,51 +6,10 @@ const rect = $('rect'), rctx = rect.getContext('2d');
 const det = document.createElement('canvas'), dctx = det.getContext('2d', { willReadFrequently: true });
 const full = document.createElement('canvas'), fctx = full.getContext('2d', { willReadFrequently: true });
 
-let H = null, Hinv = null, calPts = [], calibrating = false;
 let dots = [];
 let stickers = [], lines = [], cands = [], nextId = 1;   // permanent registry
 let VW = 640, VH = 360, RW = 480, RH = 320;
-
-/* ---------- 3x3 matrix helpers ---------- */
-const mul = (a, b) => { const r = Array(9).fill(0); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) r[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j]; return r; };
-function inv(m) {
-    const [a, b, c, d, e, f, g, h, i] = m;
-    const C11 = e * i - f * h, C12 = -(d * i - f * g), C13 = d * h - e * g;
-    const D = a * C11 + b * C12 + c * C13;
-    if (Math.abs(D) < 1e-12) return null;
-    return [C11 / D, -(b * i - c * h) / D, (b * f - c * e) / D, C12 / D, (a * i - c * g) / D, -(a * f - c * d) / D, C13 / D, -(a * h - b * g) / D, (a * e - b * d) / D];
-}
-const apply = (M, x, y) => { const w = M[6] * x + M[7] * y + M[8]; return [(M[0] * x + M[1] * y + M[2]) / w, (M[3] * x + M[4] * y + M[5]) / w]; };
-
-/* ---------- findHomography: normalised DLT, least squares ---------- */
-function normT(p) {
-    const n = p.length; let cx = 0, cy = 0;
-    p.forEach(q => { cx += q[0]; cy += q[1]; }); cx /= n; cy /= n;
-    let d = 0; p.forEach(q => d += Math.hypot(q[0] - cx, q[1] - cy)); d /= n;
-    const s = Math.SQRT2 / (d || 1);
-    return [s, 0, -s * cx, 0, s, -s * cy, 0, 0, 1];
-}
-function findHomography(src, dst) {
-    const Ts = normT(src), Td = normT(dst);
-    const S = src.map(p => apply(Ts, p[0], p[1])), D = dst.map(p => apply(Td, p[0], p[1]));
-    const A = Array.from({ length: 8 }, () => Array(9).fill(0));
-    const add = (r, b) => { for (let i = 0; i < 8; i++) { for (let j = 0; j < 8; j++) A[i][j] += r[i] * r[j]; A[i][8] += r[i] * b; } };
-    for (let k = 0; k < S.length; k++) {
-        const [x, y] = S[k], [u, v] = D[k];
-        add([x, y, 1, 0, 0, 0, -u * x, -u * y], u);
-        add([0, 0, 0, x, y, 1, -v * x, -v * y], v);
-    }
-    for (let c = 0; c < 8; c++) {
-        let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
-        if (Math.abs(A[p][c]) < 1e-12) return null;
-        [A[c], A[p]] = [A[p], A[c]];
-        for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let j = c; j < 9; j++) A[r][j] -= f * A[c][j]; }
-    }
-    const h = A.map((r, i) => r[8] / r[i]); h.push(1);
-    const Tdi = inv(Td); if (!Tdi) return null;
-    const Hm = mul(Tdi, mul(h, Ts));
-    return Hm.map(v => v / Hm[8]);
-}
+let noteUntil = 0;   // the status line keeps a message until this time (performance.now())
 
 /* ---------- coordinate spaces ----------
    Stickers are stored normalised (0..1): in wall space when calibrated, in camera space otherwise.
@@ -62,12 +21,6 @@ function sync() {
 const toPx = n => H ? apply(H, n[0] * RW, n[1] * RH) : [n[0] * VW, n[1] * VH];
 const fromPx = p => { if (H) { const q = apply(Hinv, p[0], p[1]); return [q[0] / RW, q[1] / RH]; } return [p[0] / VW, p[1] / VH]; };
 const spc = n => H ? [n[0] * RW, n[1] * RH] : [n[0] * VW, n[1] * VH];
-function setH(newH) {           // change calibration, keep stickers fixed in the camera image
-    const px = stickers.map(s => toPx(s.n));
-    H = newH; Hinv = H && inv(H);
-    stickers.forEach((s, i) => s.n = fromPx(px[i]));
-    $('hout').textContent = H ? H.reduce((s, v, i) => s + v.toFixed(4).padStart(12) + ((i % 3 === 2) ? '\n' : ''), '') : 'not calibrated';
-}
 
 /* ---------- registry: candidates become stickers ----------
    Everything here works in WALL pixels (the straight-on view, RW x RH). Only runs when calibrated. */
@@ -130,31 +83,6 @@ function track(now) {
     cands = cands.filter(c => c.miss <= 8);
     cands.forEach(c => { if (now - c.t0 >= hold) { addSticker([c.sx / c.n, c.sy / c.n], c.colour); c.done = true; } });
     cands = cands.filter(c => !c.done);
-}
-
-/* ---------- chessboard calibration ----------
-   The board itself (drawChess) and finding it in the camera image (findChess) are in drawing.js.
-   Here: starting, cancelling and finishing the calibration. */
-let chessOn = false, chessT0 = 0, chessLast = 0, chessTry = 0, chessSeen = [], noteUntil = 0;
-function startChess() {
-    if (!video.videoWidth) { $('status').textContent = 'Start the webcam first.'; return; }
-    if (chessOn) { stopChess(); $('status').textContent = 'Chessboard calibration cancelled.'; noteUntil = performance.now() + 3000; return; }
-    openWallWindow();
-    if (!wallWin || wallWin.closed) return;
-    calibrating = false; calPts = []; setH(null);
-    chessOn = true; chessT0 = performance.now(); chessTry = 0; chessSeen = [];
-    $('chess').textContent = 'Cancel chessboard';
-    $('status').textContent = 'Showing the chessboard in the wall window. Make it fullscreen on the projector (double-click it)...';
-}
-function stopChess() { chessOn = false; chessSeen = []; $('chess').textContent = 'Calibrate with chessboard'; }
-function finishChess(pairs) {
-    const { cw, ch, x0, y0 } = chessGeom();
-    const Hn = findHomography(pairs.map(([[c, r]]) => [x0 + (c + .5) * cw, y0 + (r + .5) * ch]), pairs.map(([, p]) => p));
-    stopChess();
-    noteUntil = performance.now() + 4000;
-    if (!Hn) { $('status').textContent = 'Chessboard found, but the homography failed. Try again.'; return; }
-    setH(Hn);
-    $('status').textContent = `Calibrated with the chessboard (${pairs.length} squares).`;
 }
 
 /* ---------- colours to recognise ----------
@@ -303,18 +231,7 @@ function frame() {
     if (view.width !== VW) { view.width = VW; view.height = VH; full.width = VW; full.height = VH; }
     vctx.drawImage(video, 0, 0, VW, VH);
     if (H) {
-        // 1. rectify the wall (camera -> wall) into the rect canvas
-        fctx.drawImage(video, 0, 0, VW, VH);
-        const src = fctx.getImageData(0, 0, VW, VH).data;
-        if (rect.width !== RW || rect.height !== RH) { rect.width = RW; rect.height = RH; }
-        const out = rctx.createImageData(RW, RH), o = out.data;
-        for (let v = 0; v < RH; v++) for (let u = 0; u < RW; u++) {
-            const w = H[6] * u + H[7] * v + H[8];
-            const x = ((H[0] * u + H[1] * v + H[2]) / w) | 0, y = ((H[3] * u + H[4] * v + H[5]) / w) | 0;
-            const k = (v * RW + u) * 4; o[k + 3] = 255;
-            if (x >= 0 && x < VW && y >= 0 && y < VH) { const s = (y * VW + x) * 4; o[k] = src[s]; o[k + 1] = src[s + 1]; o[k + 2] = src[s + 2]; }
-        }
-        rctx.putImageData(out, 0, 0);
+        rectify();   // 1. the wall seen straight-on, into the rect canvas (calibration.js)
         // 2. detect and track stickers ONLY in the rectified (straight-on) wall image, in wall pixels
         dots = detect(rect, RW, RH, SHAPE.wall);
         track(now);
@@ -322,27 +239,12 @@ function frame() {
         // not calibrated: no sticker detection. While calibrating, dots are only used to snap the corner clicks.
         dots = calibrating ? detect(video, VW, VH, SHAPE.camera) : [];
         cands = [];
-        // chessboard: give the wall window a moment to show the board, then try a few times per second,
-        // alternating the size of the brightness window so both small and large squares are found
-        if (chessOn && now - chessT0 > 800 && now - chessLast > 250) {
-            chessLast = now;
-            const res = findChess([20, 40, 80][chessTry++ % 3]);
-            if (Array.isArray(res)) finishChess(res);
-            else $('status').textContent = `Looking for the chessboard: ${res}. The camera must see the whole board.`;
-        }
+        stepChess(now);   // chessboard calibration, if it is running (calibration.js)
     }
     updateShapes(now);
-    if (chessOn) { vctx.fillStyle = '#00e5ff'; chessSeen.forEach(p => { vctx.beginPath(); vctx.arc(p[0], p[1], 4, 0, 7); vctx.fill(); }); }
     drawRegistry(vctx, toPx, 5);   // confirmed stickers, projected onto the camera view for reference
-    vctx.lineWidth = 2; vctx.strokeStyle = '#ffd400';
-    if (calPts.length) {
-        vctx.fillStyle = '#ffd400'; vctx.font = 'bold 18px sans-serif';
-        calPts.forEach((p, i) => { vctx.beginPath(); vctx.arc(p[0], p[1], 9, 0, 7); vctx.stroke(); vctx.fillText(['TL', 'TR', 'BR', 'BL'][i], p[0] + 12, p[1] - 8); });
-    }
+    drawCalibration(vctx);         // corner clicks and the wall outline (calibration.js)
     if (H) {
-        const q = [[0, 0], [RW, 0], [RW, RH], [0, RH]].map(p => apply(H, p[0], p[1]));
-        vctx.strokeStyle = '#ffd400'; vctx.beginPath();
-        q.forEach((p, i) => i ? vctx.lineTo(p[0], p[1]) : vctx.moveTo(p[0], p[1])); vctx.closePath(); vctx.stroke();
         drawRegistry(rctx, spc, 5);
         // yellow rings: candidates being checked, drawn on the straight-on view where they are detected
         const hold = +$('hold').value * 1000;
@@ -361,26 +263,12 @@ function frame() {
 }
 
 /* ---------- interaction ---------- */
-view.addEventListener('click', e => {
-    const b = view.getBoundingClientRect();
-    let x = (e.clientX - b.left) * view.width / b.width, y = (e.clientY - b.top) * view.height / b.height;
-    if (!calibrating) return;
-    let best = null, bd = 30 * view.width / b.width;
-    dots.concat(stickers.map(s => toPx(s.n))).forEach(d => { const dd = Math.hypot(d[0] - x, d[1] - y); if (dd < bd) { bd = dd; best = d; } });
-    if (best) { x = best[0]; y = best[1]; }
-    calPts.push([x, y]);
-    if (calPts.length === 4) {
-        sync();
-        const Hn = findHomography([[0, 0], [RW, 0], [RW, RH], [0, RH]], calPts);
-        if (Hn) setH(Hn); else $('hout').textContent = 'failed, try again';
-        calibrating = false;
-    } else $('status').textContent = `Click the ${['TL', 'TR', 'BR', 'BL'][calPts.length]} corner dot of the wall.`;
-});
+view.addEventListener('click', cornerClick);
 $('chess').onclick = startChess;
-$('cal').onclick = () => { stopChess(); setH(null); calibrating = true; calPts = []; $('status').textContent = 'Click the TL (top-left) corner dot, then TR, BR, BL.'; };
-$('reset').onclick = () => { stopChess(); calibrating = false; calPts = []; setH(null); };
+$('cal').onclick = startCorners;
+$('reset').onclick = resetCalibration;
 $('clear').onclick = () => { stickers = []; setLines([]); cands = []; nextId = 1; updateCounts(); clearDatabase(); };
-$('aspect').onchange = () => { if (calPts.length === 4) { sync(); H = findHomography([[0, 0], [RW, 0], [RW, RH], [0, RH]], calPts); Hinv = H && inv(H); } setLines(calculateConnections()); };
+$('aspect').onchange = aspectChanged;
 $('wallwin').onclick = openWallWindow;
 $('copy').onclick = () => {
     const n = countPerColour();

@@ -1,6 +1,7 @@
-/* drawing.js: everything that RECOGNISES things in the camera image and everything that DRAWS.
+/* drawing.js: recognising the stickers in the camera image, and drawing the stickers, lines and shapes.
+   (Everything for the calibration, including the chessboard, is in calibration.js.)
    Loaded before main.js (see tunnel.html). It only defines functions and settings: they use the
-   shared state from main.js (stickers, lines, H, RW, RH, the canvases, ...) when they are called,
+   shared state from main.js (stickers, lines, RW, RH, the canvases, ...) and H from calibration.js when they are called,
    so nothing here runs on its own. main.js calls them from frame() and from the buttons. */
 
 /* ==================== RECOGNITION ==================== */
@@ -67,132 +68,6 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
     return out;
 }
 
-/* ---------- chessboard calibration ----------
-   The wall window shows a chessboard (CHESS.cols x CHESS.rows squares) filling the whole window, edge to edge.
-   Because we drew it, we know where every square centre is in wall pixels. The camera finds the
-   black squares, and their centres give many wall -> camera point pairs for findHomography.
-   cols and rows are odd, so the 4 corner squares are white. Black squares on the outer edge may blend into
-   the dark wall around the projection; then only the inner black squares are used (the homography still
-   covers the whole screen). Assumes the camera is roughly upright (not upside down). */
-function chessGeom() {   // cell size in wall pixels: the board fills the whole wall
-    return { cw: RW / CHESS.cols, ch: RH / CHESS.rows, x0: 0, y0: 0 };
-}
-function chessCells(e = 0) {   // [col, row] of every black square, skipping e rows/columns at the edge
-    const out = [];
-    for (let r = e; r < CHESS.rows - e; r++) for (let c = e; c < CHESS.cols - e; c++) if ((c + r) % 2 === 1) out.push([c, r]);
-    return out;
-}
-function drawChess(ctx, ox, oy, s) {
-    const { cw, ch, x0, y0 } = chessGeom();
-    ctx.fillStyle = '#fff'; ctx.fillRect(ox, oy, RW * s, RH * s);
-    ctx.fillStyle = '#000';
-    chessCells().forEach(([c, r]) => ctx.fillRect(ox + (x0 + c * cw) * s, oy + (y0 + r * ch) * s, cw * s, ch * s));
-}
-// Looks for the board in the camera. Returns [[col,row],[x,y]] pairs (camera pixels), or a string saying what went wrong.
-function findChess(rad) {
-    const W = 640, Ht = Math.round(W * VH / VW), N = W * Ht, k = VW / W;
-    det.width = W; det.height = Ht;
-    dctx.drawImage(video, 0, 0, W, Ht);
-    const px = dctx.getImageData(0, 0, W, Ht).data;
-    // 1. grey image + integral image, so the local average brightness is cheap
-    const g = new Float32Array(N), I = new Float64Array((W + 1) * (Ht + 1));
-    for (let i = 0; i < N; i++) g[i] = .299 * px[i * 4] + .587 * px[i * 4 + 1] + .114 * px[i * 4 + 2];
-    for (let y = 0; y < Ht; y++) { let row = 0; for (let x = 0; x < W; x++) { row += g[y * W + x]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + row; } }
-    // 2. dark = clearly darker than its surroundings (adaptive threshold, works with uneven projector light)
-    const dark = new Uint8Array(N);
-    for (let y = 0; y < Ht; y++) {
-        const ya = Math.max(0, y - rad), yb = Math.min(Ht, y + rad + 1);
-        for (let x = 0; x < W; x++) {
-            const xa = Math.max(0, x - rad), xb = Math.min(W, x + rad + 1);
-            const mean = (I[yb * (W + 1) + xb] - I[ya * (W + 1) + xb] - I[yb * (W + 1) + xa] + I[ya * (W + 1) + xa]) / ((yb - ya) * (xb - xa));
-            dark[y * W + x] = g[y * W + x] < mean - 8 ? 1 : 0;
-        }
-    }
-    // 3. shrink by 1 px so black squares that touch at their corners come apart
-    const m = new Uint8Array(N);
-    for (let y = 1; y < Ht - 1; y++) for (let x = 1; x < W - 1; x++) {
-        const i = y * W + x;
-        m[i] = dark[i] & dark[i - 1] & dark[i + 1] & dark[i - W] & dark[i + W] & dark[i - W - 1] & dark[i - W + 1] & dark[i + W - 1] & dark[i + W + 1];
-    }
-    // 4. blobs that look like squares
-    const seen = new Uint8Array(N), st = new Int32Array(N), blobs = [];
-    for (let s0 = 0; s0 < N; s0++) {
-        if (!m[s0] || seen[s0]) continue;
-        let sp = 0; st[sp++] = s0; seen[s0] = 1;
-        let a = 0, sx = 0, sy = 0, x0 = W, x1 = 0, y0 = Ht, y1 = 0;
-        while (sp) {
-            const i = st[--sp], x = i % W, y = (i / W) | 0;
-            a++; sx += x; sy += y;
-            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-            for (const j of [i - 1, i + 1, i - W, i + W]) if (m[j] && !seen[j]) { seen[j] = 1; st[sp++] = j; }
-        }
-        const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
-        if (a < 10 || x0 <= 1 || y0 <= 1 || x1 >= W - 2 || y1 >= Ht - 2 || a / (bw * bh) < .3 || bw > 3 * bh || bh > 3 * bw) continue;
-        blobs.push({ x: sx / a + .5, y: sy / a + .5, a });
-    }
-    // 5. keep the biggest group of blobs with a similar size (perspective makes far squares smaller)
-    blobs.sort((p, q) => p.a - q.a);
-    let cand = [];
-    for (let i = 0, j = 0; i < blobs.length; i++) {
-        while (j < blobs.length && blobs[j].a <= blobs[i].a * 8) j++;
-        if (j - i > cand.length) cand = blobs.slice(i, j);
-    }
-    // drop isolated blobs (noise outside the board)
-    const nn = cand.map(b => Math.min(...cand.map(o => o === b ? Infinity : Math.hypot(o.x - b.x, o.y - b.y))));
-    const medNN = [...nn].sort((p, q) => p - q)[nn.length >> 1];
-    cand = cand.filter((b, i) => nn[i] <= medNN * 2.5);
-    chessSeen = cand.map(b => [b.x * k, b.y * k]);
-    // 6. walk the grid from square to square, then see whether the whole board or only the inner part was found
-    return walkGrid(cand, k);
-}
-/* Black squares of a chessboard touch diagonally. Starting from the square nearest the middle, step to the
-   diagonal neighbours (down-right = col+1,row+1 and up-right = col+1,row-1), each time predicting where the next
-   square is from the step just taken. That follows strong perspective, where the board's corners would mislead.
-   Returns [[col,row],[x,y]] pairs (camera pixels) or a string saying what went wrong. */
-function walkGrid(cand, k) {
-    if (cand.length < 4) return `found only ${cand.length} black squares`;
-    const mx = cand.reduce((s, b) => s + b.x, 0) / cand.length, my = cand.reduce((s, b) => s + b.y, 0) / cand.length;
-    const start = cand.reduce((p, q) => Math.hypot(q.x - mx, q.y - my) < Math.hypot(p.x - mx, p.y - my) ? q : p);
-    // the 4 nearest blobs of the start square are its diagonal neighbours
-    const nb = cand.filter(b => b !== start).sort((p, q) => Math.hypot(p.x - start.x, p.y - start.y) - Math.hypot(q.x - start.x, q.y - start.y)).slice(0, 4)
-        .map(b => [b.x - start.x, b.y - start.y]);
-    const v1 = nb.reduce((p, q) => q[0] + q[1] > p[0] + p[1] ? q : p);   // towards down-right
-    const v2 = nb.reduce((p, q) => q[0] - q[1] > p[0] - p[1] ? q : p);   // towards up-right
-    if (v1 === v2) return 'grid direction unclear';
-    const at = new Map([[start, { a: 0, b: 0, v1, v2 }]]), taken = new Map([['0,0', start]]), queue = [start];
-    while (queue.length) {
-        const blob = queue.shift(), g = at.get(blob);
-        for (const [da, db] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-            const v = da ? g.v1 : g.v2, sgn = da || db;
-            const px = blob.x + sgn * v[0], py = blob.y + sgn * v[1], lim = .35 * Math.hypot(v[0], v[1]);
-            let best = null, bd = lim;
-            cand.forEach(o => { const d = Math.hypot(o.x - px, o.y - py); if (d < bd) { bd = d; best = o; } });
-            if (!best) continue;
-            const a = g.a + da, b = g.b + db, key = a + ',' + b;
-            if (at.has(best)) { const h = at.get(best); if (h.a !== a || h.b !== b) return 'grid does not add up (squares mixed up)'; continue; }
-            if (taken.has(key)) continue;
-            const step = [sgn * (best.x - blob.x), sgn * (best.y - blob.y)];   // measured step: keeps up with the perspective
-            at.set(best, { a, b, v1: da ? step : g.v1, v2: da ? g.v2 : step });
-            taken.set(key, best); queue.push(best);
-        }
-    }
-    // grid coordinates -> board column/row: down-right adds (1,1), up-right adds (1,-1)
-    const pts = [...at].map(([blob, g]) => ({ blob, c: g.a + g.b, r: g.a - g.b }));
-    const c0 = Math.min(...pts.map(p => p.c)), c1 = Math.max(...pts.map(p => p.c));
-    const r0 = Math.min(...pts.map(p => p.r)), r1 = Math.max(...pts.map(p => p.r));
-    for (const e of [0, 1]) {   // whole board (edge squares visible) or only the inner part (edge squares lost in the dark)
-        if (c1 - c0 !== CHESS.cols - 1 - 2 * e || r1 - r0 !== CHESS.rows - 1 - 2 * e) continue;
-        const cells = pts.map(p => ({ blob: p.blob, c: p.c - c0 + e, r: p.r - r0 + e }));
-        if ((cells[0].c + cells[0].r) % 2 !== 1) return 'grid does not line up with the black squares';
-        const full = cells.length === chessCells(e).length;
-        // whole outline found but some edge squares missing: fall back to the inner squares only
-        const use = full || e ? cells : cells.filter(p => p.c > 0 && p.r > 0 && p.c < CHESS.cols - 1 && p.r < CHESS.rows - 1);
-        const need = chessCells(full ? e : 1).length;
-        if (use.length !== need) return `found ${use.length} of ${need} black squares in the grid`;
-        return use.map(p => [[p.c, p.r], [p.blob.x * k, p.blob.y * k]]);
-    }
-    return `the grid found is ${c1 - c0 + 1} x ${r1 - r0 + 1} squares, expected ${CHESS.cols} x ${CHESS.rows} (or ${CHESS.cols - 2} x ${CHESS.rows - 2} without the edge)`;
-}
 /* ==================== DRAWING ==================== */
 
 /* ---------- stickers and lines ---------- */
