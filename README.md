@@ -135,7 +135,8 @@ dot tunnel/
     ├── supabase.local.js    Your Supabase URL, key and login (not in git)
     ├── drawing.js           Sticker recognition, and drawing stickers, lines, shapes and the wall window
     ├── calibration.js       Everything for the calibration: homography, chessboard, 4 corner clicks
-    └── main.js              State, frame loop, tracking, lines, colours, database, buttons
+    ├── database.js          Every connection with Supabase: login, saving and deleting stickers, loading colours
+    └── main.js              State, frame loop, tracking, lines, colours, buttons
 supabase/
 ├── schema.sql      dots table, security rules, realtime
 └── dot_counts.sql  colours with hex, category and count; trigger that keeps count up to date
@@ -155,7 +156,7 @@ webcam ──► camera canvas (#view)
 
 ### Modules
 
-`drawing.js` and `calibration.js` are loaded before `main.js`. They only define functions (and their own
+`drawing.js`, `calibration.js` and `database.js` are loaded before `main.js`. They only define functions (and their own
 state): the functions use the shared state in `main.js` (stickers, lines, canvases) when `main.js` calls them.
 
 | File | Part | Functions | Role |
@@ -166,7 +167,7 @@ state): the functions use the shared state in `main.js` (stickers, lines, canvas
 | drawing.js | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector: the chessboard, then only the lines (no dots, the real stickers are already on the wall) |
 | drawing.js | Shapes | `findShapes`, `updateShapes`, `drawShape` | Now and then lights up a triangle or four-sided shape in the line web |
 | main.js | Helpers | `$`, `hexToRgb` | Element lookup, hex colour to RGB |
-| main.js | Colour list | `setPalette`, `buildColourControls`, `loadColours` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a counter per colour |
+| main.js | Colour list | `setPalette`, `buildColourControls` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a counter per colour |
 | calibration.js | Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
 | calibration.js | Calibration state | `H`, `Hinv`, `calPts`, `calibrating`, `setH` | The homography (wall → camera); changing it keeps stickers in place |
 | calibration.js | Straight-on wall | `rectify` | Uses H to copy the wall from the camera image into the straight-on view |
@@ -177,7 +178,7 @@ state): the functions use the shared state in `main.js` (stickers, lines, canvas
 | main.js | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
 | main.js | Lines | `calculateConnections` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | main.js | Frame loop | `frame` | Calls `rectify`, `detect` and `track` (or `stepChess` while not calibrated), then all the drawing |
-| main.js | Database | `getToken`, `dbRequest`, `saveSticker`, `clearDatabase` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), empties the table on clear |
+| database.js | Database | `startDatabase`, `getToken`, `dbRequest`, `saveSticker`, `clearDatabase`, `loadColours` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), empties the table on clear, loads the colours from `dot_counts` |
 | main.js | Counting | `countPerColour`, `updateCounts` | Counts confirmed stickers per colour; only updated when the registry changes, not every frame |
 
 **Coordinate convention:** stickers are stored in normalised wall coordinates (0..1), so they stay

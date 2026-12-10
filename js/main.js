@@ -142,87 +142,8 @@ function updateCounts() {
 }
 setPalette(COLOURS);
 
-/* ---------- Supabase: one row per confirmed sticker ----------
-   Settings come from js/supabase.local.js (not committed). Without it, nothing is saved.
-   Reading is public (the website uses the publishable key). Writing (insert/delete) is only allowed
-   for your own Supabase user, so this app logs in with the email + password from supabase.local.js.
-   All requests run in the background, so they never block the frame loop. */
-const SESSION_ID = crypto.randomUUID();
-const filled = v => !!v && !v.startsWith('YOUR-');
-const CFG = typeof SUPABASE !== 'undefined' ? SUPABASE : {};
-const DB_KEY = CFG.url && CFG.anonKey && !CFG.anonKey.startsWith('PASTE') && filled(CFG.anonKey) ? CFG.anonKey : '';
-const SECRET_KEY = DB_KEY.startsWith('sb_secret_');   // secret keys must never be used in a web page
-const HAS_LOGIN = filled(CFG.email) && filled(CFG.password);
-const BASE = (CFG.url || '').replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
-const DB = DB_KEY && !SECRET_KEY && HAS_LOGIN ? { url: BASE + '/rest/v1/dots', auth: BASE + '/auth/v1/token', key: DB_KEY } : null;
-const dbNote = (msg, ms) => { $('status').textContent = msg; noteUntil = performance.now() + ms; };
-if (SECRET_KEY) dbNote('Database off: supabase.local.js contains a SECRET key. Use the publishable (sb_publishable_…) key.', 20000);
-else if (DB_KEY && !HAS_LOGIN) dbNote('Database off: add email and password of your Supabase user to supabase.local.js.', 20000);
+startDatabase();   // log in, load the colours from Supabase (database.js)
 
-// Logs in (or reuses the token until shortly before it expires). One login at a time.
-let session = null, loggingIn = null;
-function getToken() {
-    if (session && Date.now() < session.expires - 60000) return Promise.resolve(session.token);
-    if (!loggingIn) {
-        loggingIn = fetch(DB.auth + '?grant_type=password', {
-            method: 'POST',
-            headers: { apikey: DB.key, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: CFG.email, password: CFG.password }),
-        })
-            .then(r => r.json().then(j => {
-                if (!r.ok) throw new Error('login failed: ' + (j.msg || j.error_description || j.message || r.status));
-                session = { token: j.access_token, expires: Date.now() + j.expires_in * 1000 };
-                return session.token;
-            }))
-            .finally(() => { loggingIn = null; });
-    }
-    return loggingIn;
-}
-function dbRequest(query, init) {
-    return getToken().then(token => fetch(DB.url + query, {
-        ...init,
-        headers: { apikey: DB.key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
-    })).then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(`${r.status} ${t}`); }));
-}
-const dbError = err => dbNote('Database error: ' + err.message, 6000);
-
-function saveSticker(s) {
-    if (!DB) return;
-    dbRequest('', { method: 'POST', body: JSON.stringify({ session_id: SESSION_ID, sticker_id: s.id, color: s.colour, x: s.n[0], y: s.n[1] }) })
-        .then(rows => { if (!rows.length) throw new Error('row was not saved (check the insert policy)'); })
-        .catch(dbError);
-}
-// Deletes ALL rows in the dots table. Supabase refuses a DELETE without a filter,
-// so "id > 0" is used as a filter that matches every row.
-function clearDatabase() {
-    if (!DB) return;
-    dbRequest('?id=gt.0', { method: 'DELETE' })
-        .then(rows => dbNote(`Stickers, lines and database cleared (${rows.length} rows deleted).`, 4000))
-        .catch(dbError);
-}
-if (DB) getToken().then(() => dbNote('Logged in to the database.', 2500)).catch(dbError);
-
-// Colours from the "dot_counts" table (color, hex, category). Reading is public, so this only needs the
-// publishable key (no login). The app never writes to dot_counts: the database raises count itself
-// for every saved dot. Checked again every COLOUR_REFRESH_S seconds; the controls are only rebuilt when
-// a colour was added or changed (not when only a count changed).
-let paletteJson = '';
-function loadColours() {
-    if (!DB_KEY || SECRET_KEY) return;
-    fetch(BASE + '/rest/v1/dot_counts?select=color,hex,category&order=id.asc', { headers: { apikey: DB_KEY } })
-        .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(`${r.status} ${t}`); }))
-        .then(rows => {
-            const list = rows.filter(r => /^#[0-9a-f]{6}$/i.test(r.hex)).map(r => ({ name: r.color, hex: r.hex, category: r.category }));
-            const json = JSON.stringify(list);
-            if (json === paletteJson) return;
-            const first = !paletteJson; paletteJson = json;
-            setPalette(list);
-            dbNote((first ? 'Colours loaded from the database: ' : 'Colours updated: ') + list.map(c => c.name).join(', '), 3000);
-        })
-        .catch(err => dbNote('Could not load colours (using config.js): ' + err.message, 6000));
-}
-loadColours();
-if (DB_KEY && !SECRET_KEY) setInterval(loadColours, COLOUR_REFRESH_S * 1000);
 function frame() {
     requestAnimationFrame(frame);
     if (!video.videoWidth) return;
