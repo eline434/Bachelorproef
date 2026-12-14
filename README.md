@@ -138,6 +138,7 @@ dot tunnel/
     ├── calibration.js       Everything for the calibration: homography, chessboard, 4 corner clicks
     ├── lines.js             Which stickers are connected: shortest pairs first, min/max lines per sticker
     ├── counts.js            Counting: physical stickers on the wall vs digital circles, per colour
+    ├── removing.js          Removing circles whose real sticker was taken off (screen + database)
     ├── database.js          Every connection with Supabase: login, saving and deleting stickers, loading colours
     └── main.js              State, frame loop, tracking, lines, colours, buttons
 supabase/
@@ -159,7 +160,7 @@ webcam ──► camera canvas (#view)
 
 ### Modules
 
-`recognition.js`, `drawing.js`, `calibration.js`, `database.js`, `lines.js` and `counts.js` are loaded before `main.js`. They only define functions (and their own
+`recognition.js`, `drawing.js`, `calibration.js`, `database.js`, `lines.js`, `counts.js` and `removing.js` are loaded before `main.js`. They only define functions (and their own
 state): the functions use the shared state in `main.js` (stickers, lines, canvases) when `main.js` calls them.
 
 | File | Part | Functions | Role |
@@ -179,7 +180,7 @@ state): the functions use the shared state in `main.js` (stickers, lines, canvas
 | calibration.js | Calibration overlay | `drawCalibration` | Found squares, corner clicks and the wall outline on the camera view |
 | main.js | Coordinate spaces | `sync`, `toPx`, `fromPx`, `spc` | Convert between normalised wall coordinates (0..1) and pixels |
 | main.js | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
-| main.js | Removing | `checkGone`, `removeStickers` | When the wall shows fewer dots of a colour than there are circles, the longest-unseen circles of that colour get a red ring; after `COUNTS.goneS` s unseen they are removed (screen + database). Nothing is removed when more than `COUNTS.maxGone` seem gone at once (someone in front of the wall) |
+| removing.js | Removing | `checkGone`, `removeStickers`, `pauseGone`, `drawSuspects` | When the wall shows fewer dots of a colour than there are circles, the longest-unseen circles of that colour get a red ring; after `COUNTS.goneS` s unseen they are removed (screen + database). Nothing is removed when more than `COUNTS.maxGone` seem gone at once (someone in front of the wall) |
 | lines.js | Lines | `calculateConnections`, `setLines` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | main.js | Frame loop | `frame` | Calls `rectify`, `detect` and `track` (or `stepChess` while not calibrated), then all the drawing |
 | database.js | Database | `startDatabase`, `getToken`, `dbRequest`, `saveSticker`, `deleteSticker`, `clearDatabase`, `loadColours` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), deletes the row of a removed sticker, empties the table on clear, loads the colours from `dot_counts` |

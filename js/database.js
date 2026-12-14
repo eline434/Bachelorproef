@@ -54,7 +54,7 @@ function saveSticker(s) {
         .then(rows => { if (!rows.length) throw new Error('row was not saved (check the insert policy)'); })
         .catch(dbError);
 }
-// Deletes the row of one sticker (its real dot was taken off the wall, see checkGone in main.js).
+// Deletes the row of one sticker (its real dot was taken off the wall, see checkGone in removing.js).
 // A sticker is found by this session's id + its sticker id, the same pair saveSticker wrote.
 function deleteSticker(s) {
     if (!DB) return;

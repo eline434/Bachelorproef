@@ -33,6 +33,7 @@ js/calibration.js      everything for the calibration: homography maths, H, rect
 js/database.js         every connection with Supabase: login, save/delete stickers, load colours
 js/lines.js            which stickers get a line (calculateConnections, setLines)
 js/counts.js           counting: physical stickers on the wall vs digital circles, per colour (counter chips)
+js/removing.js         removing circles whose real sticker was taken off (checkGone, red rings)
 js/main.js             shared state, coordinate helpers, tracking, frame loop, button wiring, webcam
 supabase/schema.sql    dots table, security rules (only the owner may write), realtime
 supabase/dot_counts.sql colours table (color, hex, category, count) + trigger that keeps count up to date
@@ -43,7 +44,7 @@ supabase/dot_counts.sql colours table (color, hex, category, count) + trigger th
 - They are **classic scripts** sharing **one global scope**: a `const`, `let` or `function` at the top
   level of one file is visible in all the others. There are no imports or exports.
 - Load order in `tunnel.html`: `config.js` → `supabase.local.js` → `recognition.js` → `drawing.js` →
-  `calibration.js` → `database.js` → `lines.js` → `counts.js` → `main.js`.
+  `calibration.js` → `database.js` → `lines.js` → `counts.js` → `removing.js` → `main.js`.
 - **Every file except main.js only defines things** (functions, settings, its own state). Its functions use
   state from other files only *when called*, so the load order between them does not matter.
 - **main.js is loaded last and is the only file that runs things**: it creates the shared state, calls
@@ -59,7 +60,7 @@ supabase/dot_counts.sql colours table (color, hex, category, count) + trigger th
 |---|---|---|
 | `video`, `view`/`vctx` (camera canvas), `rect`/`rctx` (straight-on canvas), `det`/`dctx` (small work canvas, used by `detect` and `findChess`), `full`/`fctx` | main.js | DOM and canvases |
 | `stickers`, `lines`, `cands`, `dots`, `nextId` | main.js | the registry (see Data below) |
-| `suspects` | main.js | circles whose real dot seems gone (red ring), see `checkGone` |
+| `suspects` | removing.js | circles whose real dot seems gone (red ring), see `checkGone` |
 | `VW`, `VH` | main.js | camera image size (from the video, set by `sync()`) |
 | `RW`, `RH` | main.js | straight-on wall size in pixels: `RW` = 480, `RH` = 480 / "Wall width / height" field (set by `sync()`) |
 | `noteUntil` | main.js | status line keeps a message until this time |
@@ -80,21 +81,23 @@ if calibrated (H):
     dots = detect(rect)  recognition.js  round blobs in the palette colours, in wall pixels
     track(now)           main.js         dots that stay still for "Hold still" become stickers → addSticker()
     countWall(dots)      counts.js       physical stickers on the wall (median over COUNTS.windowS)
-    checkGone(now)       main.js         fewer dots than circles of a colour → longest-unseen circles are suspects;
+    checkGone(now)       removing.js     fewer dots than circles of a colour → longest-unseen circles are suspects;
                                          unseen for COUNTS.goneS → removeStickers() (not if > COUNTS.maxGone)
 else:
     dots = detect(video) only while clicking 4 corners (clicks snap to dots)
     stepChess(now)       calibration.js  tries to find the chessboard while it is shown
+    pauseGone(now)       removing.js     keeps every circle fresh, so nothing is removed while not calibrated
 updateShapes(now)        drawing.js      picks/ends the lit shape
 drawRegistry(...)        drawing.js      stickers + lines on #view and #rect
 drawCalibration(vctx)    calibration.js  corner clicks, found squares, wall outline
+drawSuspects(rctx)       removing.js     red rings around circles whose dot seems gone
 drawWallWindow()         drawing.js      projector window: the chessboard, or only the lines (no dots)
 status line
 ```
 
 `addSticker()` (main.js) → `setLines(calculateConnections())` (lines.js) → `updateCounts()` (counts.js)
 → `saveSticker()` (database.js).
-`removeStickers()` (main.js) → `setLines(calculateConnections())` → `updateCounts()` → `deleteSticker()` (database.js).
+`removeStickers()` (removing.js) → `setLines(calculateConnections())` → `updateCounts()` → `deleteSticker()` (database.js).
 
 ## Data
 
