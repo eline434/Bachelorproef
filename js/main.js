@@ -31,43 +31,6 @@ function addSticker(p, colour) {
     updateCounts();
     saveSticker(s);
 }
-/* ---------- lines between stickers ----------
-   Recalculated for ALL stickers every time one is added (not per frame).
-   1. make every possible pair of stickers and sort them from short to long
-   2. walk through the pairs: connect a pair when both stickers still have room (< LINES.max)
-      and at least one of them still needs more lines (< LINES.min)
-   Short connections are always chosen first, so the result is a tidy web of near neighbours. */
-function calculateConnections() {
-    const pos = stickers.map(s => spc(s.n));   // wall pixels, so width and height count equally
-    const pairs = [];
-    for (let i = 0; i < stickers.length; i++)
-        for (let j = i + 1; j < stickers.length; j++)
-            pairs.push({ a: i, b: j, dist: Math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]) });
-    pairs.sort((p, q) => p.dist - q.dist);
-
-    const lineCount = new Array(stickers.length).fill(0);
-    const connections = [];
-    pairs.forEach(({ a, b }) => {
-        const bothHaveRoom = lineCount[a] < LINES.max && lineCount[b] < LINES.max;
-        const oneNeedsMore = lineCount[a] < LINES.min || lineCount[b] < LINES.min;
-        if (bothHaveRoom && oneNeedsMore) {
-            connections.push([stickers[a].id, stickers[b].id]);   // stored as sticker ids
-            lineCount[a]++;
-            lineCount[b]++;
-        }
-    });
-    return connections;
-}
-// Sets the new lines and remembers when each line first appeared, so new lines can grow in.
-// Lines that already existed keep their old time, so they don't animate again.
-const lineBorn = new Map();   // "idA-idB" -> time the line appeared
-const lineKey = ([a, b]) => a + '-' + b;
-function setLines(newLines) {
-    const now = performance.now(), keep = new Set(newLines.map(lineKey));
-    newLines.forEach(l => { if (!lineBorn.has(lineKey(l))) lineBorn.set(lineKey(l), now); });
-    [...lineBorn.keys()].forEach(k => { if (!keep.has(k)) lineBorn.delete(k); });
-    lines = newLines;
-}
 
 function track(now) {
     const hold = +$('hold').value * 1000, tol = 0.015 * RW;
@@ -83,48 +46,6 @@ function track(now) {
     cands = cands.filter(c => c.miss <= 8);
     cands.forEach(c => { if (now - c.t0 >= hold) { addSticker([c.sx / c.n, c.sy / c.n], c.colour); c.done = true; } });
     cands = cands.filter(c => !c.done);
-}
-
-/* ---------- colours to recognise ----------
-   PALETTE starts with the fallback list in config.js and is replaced by the Supabase "dot_counts" table
-   as soon as it loads (and again whenever a colour is added or changed there).
-   Stickers remember their colour by NAME, so they keep their colour when the list changes. */
-let PALETTE = [], PAL_BY_NAME = new Map();
-const disabledColours = new Set();   // colours unticked in the controls (kept across reloads of the list)
-const colourHex = name => PAL_BY_NAME.get(name)?.hex || '#fff';
-const label = name => name.charAt(0).toUpperCase() + name.slice(1);
-function setPalette(list) {
-    PALETTE = list.map(c => {
-        const rgb = hexToRgb(c.hex), mx = Math.max(...rgb), mn = Math.min(...rgb);
-        // a colour with (almost) no saturation has no usable hue, so it can't be detected
-        // detection settings: from config.js by name, otherwise the defaults
-        const det = { ...COLOUR_DEFAULTS, ...COLOURS.find(k => k.name === c.name) };
-        return { name: c.name, hex: c.hex, category: c.category ?? null, tolerance: +det.tolerance, minBright: +det.minBright, hue: hueOf(rgb), grey: !mx || (mx - mn) / mx < .2 };
-    });
-    PAL_BY_NAME = new Map(PALETTE.map(c => [c.name, c]));
-    buildColourControls();
-    updateCounts();
-    const grey = PALETTE.filter(c => c.grey).map(c => c.name);
-    if (grey.length) { $('status').textContent = `Can't detect ${grey.join(', ')}: the colour is too grey (white/grey/black has no hue).`; noteUntil = performance.now() + 8000; }
-}
-// One checkbox (in the controls) and one counter (below the status) per colour.
-function buildColourControls() {
-    const toggles = $('colourToggles'); toggles.replaceChildren();
-    const counts = $('counts'); counts.replaceChildren();
-    PALETTE.forEach(c => {
-        const lab = document.createElement('label'); lab.className = 'chk';
-        const box = document.createElement('input'); box.type = 'checkbox'; box.checked = !disabledColours.has(c.name);
-        box.onchange = () => { box.checked ? disabledColours.delete(c.name) : disabledColours.add(c.name); };
-        lab.append(box, ' ' + label(c.name)); toggles.append(lab);
-
-        const chip = document.createElement('span'); chip.className = 'count';
-        const sw = document.createElement('i'); sw.className = 'sw'; sw.style.background = c.hex;
-        const num = document.createElement('b'); num.dataset.colour = c.name; num.textContent = '0';
-        chip.append(sw, label(c.name) + ' ', num); counts.append(chip);
-    });
-    const tot = document.createElement('span'); tot.className = 'count total';
-    const num = document.createElement('b'); num.id = 'ntot'; num.textContent = '0';
-    tot.append('Total ', num); counts.append(tot);
 }
 
 /* ---------- sticker count per colour ----------
