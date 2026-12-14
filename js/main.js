@@ -48,19 +48,6 @@ function track(now) {
     cands = cands.filter(c => !c.done);
 }
 
-/* ---------- sticker count per colour ----------
-   Only confirmed stickers are counted, not candidates. Updated only when the registry or the colour list
-   changes, not every frame, so it costs nothing while running. */
-const countPerColour = () => {
-    const n = Object.fromEntries(PALETTE.map(c => [c.name, 0]));
-    stickers.forEach(s => n[s.colour] = (n[s.colour] || 0) + 1);
-    return n;
-};
-function updateCounts() {
-    const n = countPerColour();
-    $('counts').querySelectorAll('b[data-colour]').forEach(el => el.textContent = n[el.dataset.colour] || 0);
-    if ($('ntot')) $('ntot').textContent = stickers.length;
-}
 setPalette(COLOURS);
 
 startDatabase();   // log in, load the colours from Supabase (database.js)
@@ -77,10 +64,12 @@ function frame() {
         // 2. detect and track stickers ONLY in the rectified (straight-on) wall image, in wall pixels
         dots = detect(rect, RW, RH, SHAPE.wall);
         track(now);
+        countWall(dots, now);   // physical stickers on the wall (counts.js)
     } else {
         // not calibrated: no sticker detection. While calibrating, dots are only used to snap the corner clicks.
         dots = calibrating ? detect(video, VW, VH, SHAPE.camera) : [];
         cands = [];
+        countWall(null, now);   // nothing to count on the wall without a calibration
         stepChess(now);   // chessboard calibration, if it is running (calibration.js)
     }
     updateShapes(now);
@@ -99,7 +88,7 @@ function frame() {
     } else { rctx.fillStyle = '#111'; rctx.fillRect(0, 0, rect.width, rect.height); }
     drawWallWindow();
     if (!calibrating && !chessOn && now > noteUntil) {
-        $('status').textContent = H ? `${stickers.length} stickers, ${lines.length} lines.`
+        $('status').textContent = H ? `${wallCounts ? wallCounts.total : 0} stickers on the wall, ${stickers.length} circles, ${lines.length} lines.`
             : 'Not calibrated yet: stickers are only detected in the straight-on view, so calibrate the wall first.';
     }
 }
@@ -114,7 +103,7 @@ $('aspect').onchange = aspectChanged;
 $('wallwin').onclick = openWallWindow;
 $('copy').onclick = () => {
     const n = countPerColour();
-    const txt = JSON.stringify({ space: H ? 'wall (0..1)' : 'camera (0..1)', counts: { ...n, total: stickers.length }, stickers: stickers.map(s => ({ id: s.id, color: s.colour, x: +s.n[0].toFixed(4), y: +s.n[1].toFixed(4) })), lines }, null, 1);
+    const txt = JSON.stringify({ space: H ? 'wall (0..1)' : 'camera (0..1)', counts: { ...n, total: stickers.length }, onWall: wallCounts, stickers: stickers.map(s => ({ id: s.id, color: s.colour, x: +s.n[0].toFixed(4), y: +s.n[1].toFixed(4) })), lines }, null, 1);
     (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => $('status').textContent = 'Copied.', () => prompt('Copy:', txt));
 };
 

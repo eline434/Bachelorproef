@@ -24,7 +24,7 @@ No build step, no dependencies, no modules: plain HTML, CSS and JavaScript. Serv
 ```
 tunnel.html            the page: controls (buttons, sliders), #view and #rect canvases, script tags
 css/style.css          layout and theme
-js/config.js           settings people change: COLOURS, COLOUR_DEFAULTS, COLOUR_REFRESH_S, CHESS, LINES, SHAPES
+js/config.js           settings people change: COLOURS, COLOUR_DEFAULTS, COLOUR_REFRESH_S, CHESS, LINES, SHAPES, COUNTS
 js/supabase.local.js   Supabase url, publishable key, login (NOT in git, see .gitignore)
 js/supabase.example.js template for supabase.local.js
 js/recognition.js      which colours to look for (PALETTE, colour checkboxes) and detect(): finding the dots
@@ -32,7 +32,8 @@ js/drawing.js          drawing: stickers + lines (drawRegistry), wall window, sh
 js/calibration.js      everything for the calibration: homography maths, H, rectify(), chessboard, 4 corner clicks
 js/database.js         every connection with Supabase: login, save/delete stickers, load colours
 js/lines.js            which stickers get a line (calculateConnections, setLines)
-js/main.js             shared state, coordinate helpers, tracking, counts, frame loop, button wiring, webcam
+js/counts.js           counting: physical stickers on the wall vs digital circles, per colour (counter chips)
+js/main.js             shared state, coordinate helpers, tracking, frame loop, button wiring, webcam
 supabase/schema.sql    dots table, security rules (only the owner may write), realtime
 supabase/dot_counts.sql colours table (color, hex, category, count) + trigger that keeps count up to date
 ```
@@ -42,7 +43,7 @@ supabase/dot_counts.sql colours table (color, hex, category, count) + trigger th
 - They are **classic scripts** sharing **one global scope**: a `const`, `let` or `function` at the top
   level of one file is visible in all the others. There are no imports or exports.
 - Load order in `tunnel.html`: `config.js` → `supabase.local.js` → `recognition.js` → `drawing.js` →
-  `calibration.js` → `database.js` → `lines.js` → `main.js`.
+  `calibration.js` → `database.js` → `lines.js` → `counts.js` → `main.js`.
 - **Every file except main.js only defines things** (functions, settings, its own state). Its functions use
   state from other files only *when called*, so the load order between them does not matter.
 - **main.js is loaded last and is the only file that runs things**: it creates the shared state, calls
@@ -65,6 +66,7 @@ supabase/dot_counts.sql colours table (color, hex, category, count) + trigger th
 | `PALETTE`, `PAL_BY_NAME`, `disabledColours` | recognition.js | colours to recognise |
 | `wallWin`, `wallCtx`, `litShape`, `nextShapeAt` | drawing.js | wall window, lit shape |
 | `lineBorn` | lines.js | when each line appeared (for the grow-in animation) |
+| `wallHistory`, `wallCounts` | counts.js | recent per-colour dot counts and their median (physical stickers on the wall; null when not calibrated) |
 | `DB`, `DB_KEY`, `session`, `SESSION_ID`, `paletteJson` | database.js | Supabase connection |
 
 ## One frame (`frame()` in main.js)
@@ -76,6 +78,7 @@ if calibrated (H):
     rectify()            calibration.js  camera → straight-on wall into #rect (RW x RH)
     dots = detect(rect)  recognition.js  round blobs in the palette colours, in wall pixels
     track(now)           main.js         dots that stay still for "Hold still" become stickers → addSticker()
+    countWall(dots)      counts.js       physical stickers on the wall (median over COUNTS.windowS)
 else:
     dots = detect(video) only while clicking 4 corners (clicks snap to dots)
     stepChess(now)       calibration.js  tries to find the chessboard while it is shown
@@ -86,7 +89,7 @@ drawWallWindow()         drawing.js      projector window: the chessboard, or on
 status line
 ```
 
-`addSticker()` (main.js) → `setLines(calculateConnections())` (lines.js) → `updateCounts()` (main.js)
+`addSticker()` (main.js) → `setLines(calculateConnections())` (lines.js) → `updateCounts()` (counts.js)
 → `saveSticker()` (database.js).
 
 ## Data

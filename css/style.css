@@ -152,6 +152,12 @@ canvas {
     padding-left: 12px
 }
 
+/* physical and digital count differ */
+.count.mismatch {
+    border-color: #f39200;
+    box-shadow: 0 0 0 1px #f39200
+}
+
 .toggles {
     display: contents
 }

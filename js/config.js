@@ -47,3 +47,8 @@ const SHAPES = {
    glow: .8, glowSize: .7, fill: .12, colour: '#ffffff',
    wall: { glow: .5, glowSize: .5, fill: .05 },
 };
+
+/* ---------- COUNTING ----------
+   The "on wall" number (physical stickers the camera sees) is smoothed over the last windowS seconds:
+   it only changes when the new number lasts more than half that time. Bigger = steadier but slower. */
+const COUNTS = { windowS: 1 };
