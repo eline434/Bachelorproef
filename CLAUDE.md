@@ -1,0 +1,149 @@
+# CLAUDE.md: how this project is organised
+
+Read this first in every new conversation. It says where all code lives and how the parts work together.
+The user-facing documentation (installation, usage, settings) is in [README.md](README.md).
+
+## What the project is
+
+Bachelor thesis prototype ("Dot Tunnel"). A webcam films a white wall with coloured sticker dots.
+The app:
+1. **calibrates** the wall: a homography `H` maps the wall (seen straight-on) to the camera image;
+2. **recognises** sticker dots in the straight-on view; a dot must stay still for a while before it
+   becomes a confirmed **sticker** (so moving things, like people, are ignored);
+3. connects stickers with **lines** and now and then lights up a closed **shape**;
+4. projects the lines on the real wall through a second browser window (the **wall window**, on a projector);
+5. saves every confirmed sticker in **Supabase**, so another project can listen to it.
+
+No build step, no dependencies, no modules: plain HTML, CSS and JavaScript. Serve the folder from
+`localhost` (e.g. `python3 -m http.server 8000`) and open `tunnel.html` (webcam needs localhost or HTTPS).
+
+## Files
+
+```
+tunnel.html            the page: controls (buttons, sliders), #view and #rect canvases, script tags
+css/style.css          layout and theme
+js/config.js           settings people change: COLOURS, COLOUR_DEFAULTS, COLOUR_REFRESH_S, CHESS, LINES, SHAPES
+js/supabase.local.js   Supabase url, publishable key, login (NOT in git, see .gitignore)
+js/supabase.example.js template for supabase.local.js
+js/recognition.js      which colours to look for (PALETTE, colour checkboxes) and detect(): finding the dots
+js/drawing.js          drawing: stickers + lines (drawRegistry), wall window, shapes that light up
+js/calibration.js      everything for the calibration: homography maths, H, rectify(), chessboard, 4 corner clicks
+js/database.js         every connection with Supabase: login, save/delete stickers, load colours
+js/lines.js            which stickers get a line (calculateConnections, setLines)
+js/main.js             shared state, coordinate helpers, tracking, counts, frame loop, button wiring, webcam
+supabase/schema.sql    dots table, security rules (only the owner may write), realtime
+supabase/dot_counts.sql colours table (color, hex, category, count) + trigger that keeps count up to date
+```
+
+### How the scripts work together (important)
+
+- They are **classic scripts** sharing **one global scope**: a `const`, `let` or `function` at the top
+  level of one file is visible in all the others. There are no imports or exports.
+- Load order in `tunnel.html`: `config.js` → `supabase.local.js` → `recognition.js` → `drawing.js` →
+  `calibration.js` → `database.js` → `lines.js` → `main.js`. (OpenCV is not used on `main`, see Branches.)
+- **Every file except main.js only defines things** (functions, settings, its own state). Its functions use
+  state from other files only *when called*, so the load order between them does not matter.
+- **main.js is loaded last and is the only file that runs things**: it creates the shared state, calls
+  `setPalette(COLOURS)` and `startDatabase()` at load, wires the buttons, and starts `frame()` when the
+  webcam starts. Something new that must run at page load: put it in a function in its own file and call
+  it from main.js (like `startDatabase()`), never as loose top-level code in another file.
+- When moving code between files: keep it verbatim, update the header comment of each file, the script
+  tags in `tunnel.html`, and the file tree + module table in `README.md`.
+
+### Where the state lives
+
+| State | File | Meaning |
+|---|---|---|
+| `video`, `view`/`vctx` (camera canvas), `rect`/`rctx` (straight-on canvas), `det`/`dctx` (small work canvas, used by `detect` and `findChess`), `full`/`fctx` | main.js | DOM and canvases |
+| `stickers`, `lines`, `cands`, `dots`, `nextId` | main.js | the registry (see Data below) |
+| `VW`, `VH` | main.js | camera image size (from the video, set by `sync()`) |
+| `RW`, `RH` | main.js | straight-on wall size in pixels: `RW` = 480, `RH` = 480 / "Wall width / height" field (set by `sync()`) |
+| `noteUntil` | main.js | status line keeps a message until this time |
+| `H`, `Hinv`, `calPts`, `calibrating`, `chessOn` and the other `chess*` | calibration.js | calibration |
+| `PALETTE`, `PAL_BY_NAME`, `disabledColours` | recognition.js | colours to recognise |
+| `wallWin`, `wallCtx`, `litShape`, `nextShapeAt` | drawing.js | wall window, lit shape |
+| `lineBorn` | lines.js | when each line appeared (for the grow-in animation) |
+| `DB`, `DB_KEY`, `session`, `SESSION_ID`, `paletteJson` | database.js | Supabase connection |
+
+## One frame (`frame()` in main.js)
+
+```
+sync()                                   VW/VH from the video, RH from the aspect field
+draw video into #view
+if calibrated (H):
+    rectify()            calibration.js  camera → straight-on wall into #rect (RW x RH)
+    dots = detect(rect)  recognition.js  round blobs in the palette colours, in wall pixels
+    track(now)           main.js         dots that stay still for "Hold still" become stickers → addSticker()
+else:
+    dots = detect(video) only while clicking 4 corners (clicks snap to dots)
+    stepChess(now)       calibration.js  tries to find the chessboard while it is shown
+updateShapes(now)        drawing.js      picks/ends the lit shape
+drawRegistry(...)        drawing.js      stickers + lines on #view and #rect
+drawCalibration(vctx)    calibration.js  corner clicks, found squares, wall outline
+drawWallWindow()         drawing.js      projector window: the chessboard, or only the lines (no dots)
+status line
+```
+
+`addSticker()` (main.js) → `setLines(calculateConnections())` (lines.js) → `updateCounts()` (main.js)
+→ `saveSticker()` (database.js).
+
+## Data
+
+- **dot** (from `detect`, every frame): `[x, y, radius, colourName]` in pixels of the searched image.
+- **candidate** (`cands`): a dot being watched until it has stood still for the hold time.
+- **sticker**: `{ id, n: [x, y], colour }`. `n` is **normalised wall coordinates 0..1** when calibrated
+  (camera 0..1 otherwise). Convert with `spc(n)` (→ wall pixels), `toPx(n)` (→ camera pixels),
+  `fromPx(p)` (camera pixels → n). `setH()` keeps stickers in place when the calibration changes.
+- **line**: `[idA, idB]`, two sticker ids. `lineKey(l)` = `"idA-idB"`.
+- **colour**: `{ name, hex, category, tolerance, minBright, hue, grey }`. Stickers refer to colours by
+  **name**. The list comes from `COLOURS` in config.js first, then from the Supabase `dot_counts` table
+  (`loadColours`, every `COLOUR_REFRESH_S` s), which **replaces** it; config.js only adds detection settings
+  by name.
+
+## Calibration
+
+- `H` maps wall pixels (`RW` x `RH`) → camera pixels; `Hinv` the other way. `findHomography` is a normalised
+  DLT (least squares) in calibration.js.
+- **Chessboard**: `startChess` opens the wall window with a `CHESS.cols x CHESS.rows` board (odd sizes, so all
+  four corners are white). While it is shown, `drawWallWindow` copies the window's width/height into the
+  aspect field, so `RH` matches the projector. `stepChess` → `findChess` (adaptive threshold → square blobs →
+  `walkGrid`) → `finishChess` → `setH`.
+- **4 corners**: `startCorners`, then 4 clicks in #view (`cornerClick`); the user types the wall's
+  width/height in the aspect field (`aspectChanged` recalculates H).
+
+## Database (Supabase)
+
+- `dots`: one row per confirmed sticker (`session_id`, `sticker_id`, `color`, `x`, `y` in wall 0..1).
+  Everyone may read; only the owner's logged-in user may insert/delete (RLS, see schema.sql).
+  "Clear stickers and lines" deletes **all** rows (`?id=gt.0`).
+- `dot_counts`: one row per colour (`color`, `hex`, `category`, `count`). The app only reads it; a trigger
+  changes `count` on every insert/delete in `dots`. `dots.color` is a foreign key to `dot_counts.color`.
+- The live table holds the colours the user actually uses; the inserts in dot_counts.sql are outdated
+  examples and are only added when missing. Check the live table before assuming which colours exist.
+- The app logs in with email + password from supabase.local.js. Never commit that file, never put a
+  `sb_secret_…` key in the page (database.js refuses one).
+
+## Branches (state on 2026-12-14; check `git branch -vv` for the current state)
+
+- `main`: working version (lit shapes included), still everything in one main.js.
+- `feature/orden`: the split into the files above (this document describes that structure); not merged yet.
+- `feature/rehang`: removes stickers that are taken down or re-hung, also from the database
+  (`checkGone`, `ringColour`, `removeStickers`, `deleteSticker`, `loadStickers`, `REMOVE` in config.js).
+  Written against the old single main.js: when merging, move those parts into the new files
+  (tracking → main.js, database calls → database.js, settings → config.js).
+- `feature/OpenCV`: experimental detection with OpenCV.js (sticker = differs from the wall, colour = closest
+  hue after white balance against the wall). Not merged; also written against the old main.js.
+- On GitHub the default branch may still be `feature/OpenCV`; it should be `main` (Settings → General).
+
+## Conventions
+
+- Code, comments and UI text in **English**. Comments explain *why* and *how*, in plain words: the user is a
+  student and reads them to understand the code. Each section starts with a `/* ---------- name ---------- */`
+  header comment.
+- Settings people may want to change go in `config.js`, with a comment explaining each value.
+- Git: `main` always works; new work on `feature/<name>`, `fix/<name>` or `docs/<name>`;
+  Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `style:`, `chore:`);
+  merge into `main` with `--no-ff`. Only commit, push or merge when the user asks.
+- There are no tests and no build. To check a change: `node --check js/<file>.js`, and load the scripts in
+  order in Node with stubbed DOM to catch load-order errors. Real verification needs a browser, webcam and
+  projector: say clearly when something was not tested that way.
