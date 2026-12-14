@@ -1,6 +1,8 @@
 # CLAUDE.md: how this project is organised
 
 Read this first in every new conversation. It says where all code lives and how the parts work together.
+It describes the code on the branch it is committed on, and nothing about other branches: when the code
+changes on this branch, update this file in the same branch.
 The user-facing documentation (installation, usage, settings) is in [README.md](README.md).
 
 ## What the project is
@@ -40,7 +42,7 @@ supabase/dot_counts.sql colours table (color, hex, category, count) + trigger th
 - They are **classic scripts** sharing **one global scope**: a `const`, `let` or `function` at the top
   level of one file is visible in all the others. There are no imports or exports.
 - Load order in `tunnel.html`: `config.js` → `supabase.local.js` → `recognition.js` → `drawing.js` →
-  `calibration.js` → `database.js` → `lines.js` → `main.js`. (OpenCV is not used on `main`, see Branches.)
+  `calibration.js` → `database.js` → `lines.js` → `main.js`.
 - **Every file except main.js only defines things** (functions, settings, its own state). Its functions use
   state from other files only *when called*, so the load order between them does not matter.
 - **main.js is loaded last and is the only file that runs things**: it creates the shared state, calls
@@ -122,18 +124,6 @@ status line
   examples and are only added when missing. Check the live table before assuming which colours exist.
 - The app logs in with email + password from supabase.local.js. Never commit that file, never put a
   `sb_secret_…` key in the page (database.js refuses one).
-
-## Branches (state on 2026-12-14; check `git branch -vv` for the current state)
-
-- `main`: working version (lit shapes included), still everything in one main.js.
-- `feature/orden`: the split into the files above (this document describes that structure); not merged yet.
-- `feature/rehang`: removes stickers that are taken down or re-hung, also from the database
-  (`checkGone`, `ringColour`, `removeStickers`, `deleteSticker`, `loadStickers`, `REMOVE` in config.js).
-  Written against the old single main.js: when merging, move those parts into the new files
-  (tracking → main.js, database calls → database.js, settings → config.js).
-- `feature/OpenCV`: experimental detection with OpenCV.js (sticker = differs from the wall, colour = closest
-  hue after white balance against the wall). Not merged; also written against the old main.js.
-- On GitHub the default branch may still be `feature/OpenCV`; it should be `main` (Settings → General).
 
 ## Conventions
 
