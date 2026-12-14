@@ -59,6 +59,7 @@ supabase/dot_counts.sql colours table (color, hex, category, count) + trigger th
 |---|---|---|
 | `video`, `view`/`vctx` (camera canvas), `rect`/`rctx` (straight-on canvas), `det`/`dctx` (small work canvas, used by `detect` and `findChess`), `full`/`fctx` | main.js | DOM and canvases |
 | `stickers`, `lines`, `cands`, `dots`, `nextId` | main.js | the registry (see Data below) |
+| `suspects` | main.js | circles whose real dot seems gone (red ring), see `checkGone` |
 | `VW`, `VH` | main.js | camera image size (from the video, set by `sync()`) |
 | `RW`, `RH` | main.js | straight-on wall size in pixels: `RW` = 480, `RH` = 480 / "Wall width / height" field (set by `sync()`) |
 | `noteUntil` | main.js | status line keeps a message until this time |
@@ -79,6 +80,8 @@ if calibrated (H):
     dots = detect(rect)  recognition.js  round blobs in the palette colours, in wall pixels
     track(now)           main.js         dots that stay still for "Hold still" become stickers → addSticker()
     countWall(dots)      counts.js       physical stickers on the wall (median over COUNTS.windowS)
+    checkGone(now)       main.js         fewer dots than circles of a colour → longest-unseen circles are suspects;
+                                         unseen for COUNTS.goneS → removeStickers() (not if > COUNTS.maxGone)
 else:
     dots = detect(video) only while clicking 4 corners (clicks snap to dots)
     stepChess(now)       calibration.js  tries to find the chessboard while it is shown
@@ -91,12 +94,13 @@ status line
 
 `addSticker()` (main.js) → `setLines(calculateConnections())` (lines.js) → `updateCounts()` (counts.js)
 → `saveSticker()` (database.js).
+`removeStickers()` (main.js) → `setLines(calculateConnections())` → `updateCounts()` → `deleteSticker()` (database.js).
 
 ## Data
 
 - **dot** (from `detect`, every frame): `[x, y, radius, colourName]` in pixels of the searched image.
 - **candidate** (`cands`): a dot being watched until it has stood still for the hold time.
-- **sticker**: `{ id, n: [x, y], colour }`. `n` is **normalised wall coordinates 0..1** when calibrated
+- **sticker**: `{ id, n: [x, y], colour, lastSeen }` (`lastSeen` = last frame a dot of its colour was on its spot). `n` is **normalised wall coordinates 0..1** when calibrated
   (camera 0..1 otherwise). Convert with `spc(n)` (→ wall pixels), `toPx(n)` (→ camera pixels),
   `fromPx(p)` (camera pixels → n). `setH()` keeps stickers in place when the calibration changes.
 - **line**: `[idA, idB]`, two sticker ids. `lineKey(l)` = `"idA-idB"`.
@@ -120,6 +124,7 @@ status line
 
 - `dots`: one row per confirmed sticker (`session_id`, `sticker_id`, `color`, `x`, `y` in wall 0..1).
   Everyone may read; only the owner's logged-in user may insert/delete (RLS, see schema.sql).
+  A removed sticker's row is deleted by `session_id` + `sticker_id` (`deleteSticker`).
   "Clear stickers and lines" deletes **all** rows (`?id=gt.0`).
 - `dot_counts`: one row per colour (`color`, `hex`, `category`, `count`). The app only reads it; a trigger
   changes `count` on every insert/delete in `dots`. `dots.color` is a foreign key to `dot_counts.color`.

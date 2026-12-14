@@ -179,9 +179,10 @@ state): the functions use the shared state in `main.js` (stickers, lines, canvas
 | calibration.js | Calibration overlay | `drawCalibration` | Found squares, corner clicks and the wall outline on the camera view |
 | main.js | Coordinate spaces | `sync`, `toPx`, `fromPx`, `spc` | Convert between normalised wall coordinates (0..1) and pixels |
 | main.js | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
+| main.js | Removing | `checkGone`, `removeStickers` | When the wall shows fewer dots of a colour than there are circles, the longest-unseen circles of that colour get a red ring; after `COUNTS.goneS` s unseen they are removed (screen + database). Nothing is removed when more than `COUNTS.maxGone` seem gone at once (someone in front of the wall) |
 | lines.js | Lines | `calculateConnections`, `setLines` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | main.js | Frame loop | `frame` | Calls `rectify`, `detect` and `track` (or `stepChess` while not calibrated), then all the drawing |
-| database.js | Database | `startDatabase`, `getToken`, `dbRequest`, `saveSticker`, `clearDatabase`, `loadColours` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), empties the table on clear, loads the colours from `dot_counts` |
+| database.js | Database | `startDatabase`, `getToken`, `dbRequest`, `saveSticker`, `deleteSticker`, `clearDatabase`, `loadColours` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), deletes the row of a removed sticker, empties the table on clear, loads the colours from `dot_counts` |
 | counts.js | Counting | `buildCountChips`, `countWall`, `countPerColour`, `updateCounts` | Per colour: physical stickers seen on the wall (median over the last `COUNTS.windowS` s) and digital circles (confirmed stickers); an orange border when they differ. The page is only touched when a number changes |
 
 **Coordinate convention:** stickers are stored in normalised wall coordinates (0..1), so they stay

@@ -48,7 +48,13 @@ const SHAPES = {
    wall: { glow: .5, glowSize: .5, fill: .05 },
 };
 
-/* ---------- COUNTING ----------
-   The "on wall" number (physical stickers the camera sees) is smoothed over the last windowS seconds:
-   it only changes when the new number lasts more than half that time. Bigger = steadier but slower. */
-const COUNTS = { windowS: 1 };
+/* ---------- COUNTING AND REMOVING ----------
+   windowS = the "on wall" number (physical stickers the camera sees) is smoothed over the last windowS
+             seconds: it only changes when the new number lasts more than half that time.
+             Bigger = steadier but slower.
+   goneS   = when there are fewer dots on the wall than circles, a circle whose dot is not seen for this many
+             seconds is removed (from the screen and the database). Bigger = safer against someone briefly
+             standing in front of a dot, but slower to react.
+   maxGone = if more circles than this seem gone at the same time, nothing is removed: it is more likely
+             that a person is blocking the camera than that many stickers were taken off at once. */
+const COUNTS = { windowS: 1, goneS: 3, maxGone: 3 };
