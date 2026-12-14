@@ -1,5 +1,6 @@
 /* database.js: every connection with the Supabase database.
-   - dots table: one row per confirmed sticker (saveSticker), all rows deleted by "Clear" (clearDatabase)
+   - dots table: one row per confirmed sticker (saveSticker), removed again when its dot is gone (deleteSticker),
+     all rows deleted by "Clear" (clearDatabase)
    - dot_counts table: the colours to recognise (loadColours), checked again every COLOUR_REFRESH_S seconds
    Loaded before main.js (see tunnel.html). It only defines functions and settings, nothing runs on its own:
    main.js calls startDatabase() once, and the functions use the shared state in main.js
@@ -51,6 +52,14 @@ function saveSticker(s) {
     if (!DB) return;
     dbRequest('', { method: 'POST', body: JSON.stringify({ session_id: SESSION_ID, sticker_id: s.id, color: s.colour, x: s.n[0], y: s.n[1] }) })
         .then(rows => { if (!rows.length) throw new Error('row was not saved (check the insert policy)'); })
+        .catch(dbError);
+}
+// Deletes the row of one sticker (its real dot was taken off the wall, see checkGone in removing.js).
+// A sticker is found by this session's id + its sticker id, the same pair saveSticker wrote.
+function deleteSticker(s) {
+    if (!DB) return;
+    dbRequest(`?session_id=eq.${SESSION_ID}&sticker_id=eq.${s.id}`, { method: 'DELETE' })
+        .then(rows => { if (!rows.length) throw new Error(`sticker #${s.id} was not deleted (check the delete policy)`); })
         .catch(dbError);
 }
 // Deletes ALL rows in the dots table. Supabase refuses a DELETE without a filter,

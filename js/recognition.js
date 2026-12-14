@@ -1,6 +1,6 @@
 /* recognition.js: recognising the sticker dots in the camera image.
    - which colours to look for (PALETTE: config.js first, then the Supabase dot_counts table via database.js),
-     with one checkbox and one counter per colour in the controls
+     with one checkbox per colour in the controls (the counters are built by counts.js)
    - detect(): finds round blobs of those colours
    Loaded before main.js (see tunnel.html). It only defines functions and settings: they use the shared state
    in main.js (the canvases, stickers, the status line) when they are called. main.js calls setPalette(COLOURS)
@@ -24,28 +24,19 @@ function setPalette(list) {
     });
     PAL_BY_NAME = new Map(PALETTE.map(c => [c.name, c]));
     buildColourControls();
-    updateCounts();
     const grey = PALETTE.filter(c => c.grey).map(c => c.name);
     if (grey.length) { $('status').textContent = `Can't detect ${grey.join(', ')}: the colour is too grey (white/grey/black has no hue).`; noteUntil = performance.now() + 8000; }
 }
 // One checkbox (in the controls) and one counter (below the status) per colour.
 function buildColourControls() {
     const toggles = $('colourToggles'); toggles.replaceChildren();
-    const counts = $('counts'); counts.replaceChildren();
     PALETTE.forEach(c => {
         const lab = document.createElement('label'); lab.className = 'chk';
         const box = document.createElement('input'); box.type = 'checkbox'; box.checked = !disabledColours.has(c.name);
         box.onchange = () => { box.checked ? disabledColours.delete(c.name) : disabledColours.add(c.name); };
         lab.append(box, ' ' + label(c.name)); toggles.append(lab);
-
-        const chip = document.createElement('span'); chip.className = 'count';
-        const sw = document.createElement('i'); sw.className = 'sw'; sw.style.background = c.hex;
-        const num = document.createElement('b'); num.dataset.colour = c.name; num.textContent = '0';
-        chip.append(sw, label(c.name) + ' ', num); counts.append(chip);
     });
-    const tot = document.createElement('span'); tot.className = 'count total';
-    const num = document.createElement('b'); num.id = 'ntot'; num.textContent = '0';
-    tot.append('Total ', num); counts.append(tot);
+    buildCountChips();   // one counter per colour (counts.js)
 }
 
 /* ---------- colour helpers ---------- */
