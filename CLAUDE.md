@@ -24,12 +24,12 @@ No build step, no dependencies, no modules: plain HTML, CSS and JavaScript. Serv
 ```
 tunnel.html            the page: controls (buttons, sliders), #view and #rect canvases, script tags
 css/style.css          layout and theme
-js/config.js           settings people change: COLOURS, COLOUR_DEFAULTS, COLOUR_REFRESH_S, LEARN, CHESS, LINES, SHAPES, COUNTS
+js/config.js           settings people change: COLOURS, COLOUR_DEFAULTS, COLOUR_REFRESH_S, LEARN, CHESS, LINES, SHAPES, GLOW, COUNTS
 js/supabase.local.js   Supabase url, publishable key, login (NOT in git, see .gitignore)
 js/supabase.example.js template for supabase.local.js
 js/recognition.js      which colours to look for (PALETTE, colour checkboxes + Learn buttons) and detect(): finding the dots
 js/learning.js         learning colours from the camera: click stickers, Lab (a, b) average, localStorage, rings
-js/drawing.js          drawing: stickers + lines (drawRegistry), wall window, shapes that light up
+js/drawing.js          drawing: stickers + lines (drawRegistry), wall window, shapes that light up (drawGlow: sides traced, then a faint fill)
 js/calibration.js      everything for the calibration: homography maths, H, rectify(), chessboard, 4 corner clicks
 js/database.js         every connection with Supabase: login, save/delete stickers, load colours
 js/lines.js            which stickers get a line (calculateConnections, setLines); always one connected web

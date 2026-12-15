@@ -104,7 +104,8 @@ supabase.channel('dots')
 | `LINES.width` | Thickness of the lines (the dark edge around them is twice as wide) |
 | `LINES.pulseMs` | How long a new sticker lights up (soft white glow, also on the projector), in ms (0 = off) |
 | `LEARN` | Learning colours: frames measured per clicked sticker, search radius around the click, how far a sticker may be from its learned colour (`minLimit`, `strengthPart`, `maxRoom`), and `follow` (how strongly a learned colour follows the light, 0 = off) |
-| `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart), how long (`showMs`), and how it looks (`glow`, `glowSize`, `fill`, `colour`), with a separate look for the wall window in `SHAPES.wall` |
+| `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart) |
+| `GLOW` | How a shape lights up: brightness of the light inside (`alpha`) and how long it lasts (`ms`) |
 
 ### Lines
 
@@ -125,9 +126,9 @@ existed are not animated again.
 
 ### Shapes that light up
 
-Now and then the inside of one closed shape in the line web lights up with a soft glow, fading in and
-out over `SHAPES.showMs`. The glow is brightest along the inside of the edges and fades towards the
-middle, on top of a faint fill; it is clipped to the shape, so the lines themselves don't change. After it fades, the next one follows after a random
+Now and then one closed shape in the line web lights up for `GLOW.ms`: its sides are traced with a
+bright line, one after another, then a faint light fills the shape and everything fades out. The
+lines themselves don't change. After it fades, the next one follows after a random
 pause between `SHAPES.minGapS` and `SHAPES.maxGapS` seconds.
 
 `findShapes()` looks for:
@@ -136,7 +137,7 @@ pause between `SHAPES.minGapS` and `SHAPES.maxGapS` seconds.
   triangles) and no crossing sides (a "bow tie").
 
 Only fully grown lines count, so a shape never lights up half-drawn. `updateShapes()` picks a random
-shape once per frame when it's time; `drawShape()` draws it in both the screen views and the wall window.
+shape once per frame when it's time; `drawGlow()` draws it in both the screen views and the wall window.
 
 ## Architecture
 
@@ -187,7 +188,7 @@ state): the functions use the shared state in `main.js` (stickers, lines, canvas
 | learning.js | Matching | `rgbToAb`, `learnDist`, `learnLimit`, `learnedLimit` | Colour maths and how far a pixel may be from a learned colour |
 | drawing.js | Rendering | `drawRegistry`, `stickerBorn` | Draws stickers and lines on any canvas, and a glow around a sticker that was just placed |
 | drawing.js | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector: the chessboard, then only the lines (no dots, the real stickers are already on the wall) |
-| drawing.js | Shapes | `findShapes`, `updateShapes`, `drawShape` | Now and then lights up a triangle or four-sided shape in the line web |
+| drawing.js | Shapes | `findShapes`, `updateShapes`, `drawGlow` | Now and then lights up a triangle or four-sided shape in the line web |
 | main.js | Helpers | `$`, `hexToRgb` | Element lookup, hex colour to RGB |
 | recognition.js | Colour list | `setPalette`, `buildColourControls` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a Learn button per colour |
 | calibration.js | Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
