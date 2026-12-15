@@ -1,6 +1,6 @@
 /* database.js: every connection with the Supabase database.
    - dots table: one row per confirmed sticker (saveSticker), removed again when its dot is gone (deleteSticker),
-     the rows of this session deleted by "Clear" (clearDatabase)
+     the rows of this session deleted by "Clear" (clearDatabase) and when the page closes (deleteSessionOnClose)
    - dot_counts table: the colours to recognise (loadColours), checked again every COLOUR_REFRESH_S seconds
    Loaded before main.js (see tunnel.html). It only defines functions and settings, nothing runs on its own:
    main.js calls startDatabase() once, and the functions use the shared state in main.js
@@ -71,6 +71,24 @@ function clearDatabase() {
         .catch(dbError);
 }
 
+/* ---------- page closes: delete this session's dots ----------
+   When the page is closed or reloaded, the dots it saved are deleted from the database, so the table
+   only holds the dots of pages that are still open.
+   A closing page can't wait for an answer, so this is one "fire and forget" request:
+   - keepalive: true lets the browser finish the request after the page is gone;
+   - there is no time to log in at that moment, so it uses the token we already have (session).
+     That is why startDatabase() refreshes the token every few minutes: it must still be valid at closing time.
+   Not guaranteed: if the browser crashes, the computer turns off or the internet is gone, nothing is
+   deleted. Those rows stay until "Clear" of that session (impossible after closing) or a delete in Supabase. */
+function deleteSessionOnClose() {
+    if (!DB || !session) return;   // nothing was ever saved without a login
+    fetch(DB.url + `?session_id=eq.${SESSION_ID}`, {
+        method: 'DELETE',
+        keepalive: true,
+        headers: { apikey: DB.key, Authorization: `Bearer ${session.token}` },
+    });
+}
+
 // Colours from the "dot_counts" table (color, hex, category). Reading is public, so this only needs the
 // publishable key (no login). The app never writes to dot_counts: the database raises count itself
 // for every saved dot. Checked again every COLOUR_REFRESH_S seconds; the controls are only rebuilt when
@@ -96,7 +114,12 @@ function loadColours() {
 function startDatabase() {
     if (SECRET_KEY) dbNote('Database off: supabase.local.js contains a SECRET key. Use the publishable (sb_publishable_…) key.', 20000);
     else if (DB_KEY && !HAS_LOGIN) dbNote('Database off: add email and password of your Supabase user to supabase.local.js.', 20000);
-    if (DB) getToken().then(() => dbNote('Logged in to the database.', 2500)).catch(dbError);
+    if (DB) {
+        getToken().then(() => dbNote('Logged in to the database.', 2500)).catch(dbError);
+        setInterval(() => getToken().catch(dbError), 5 * 60 * 1000);   // keep the token fresh for deleteSessionOnClose
+        // "pagehide" fires when the tab or window closes, on reload and when you browse away
+        window.addEventListener('pagehide', deleteSessionOnClose);
+    }
     loadColours();
     if (DB_KEY && !SECRET_KEY) setInterval(loadColours, COLOUR_REFRESH_S * 1000);
 }
