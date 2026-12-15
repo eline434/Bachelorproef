@@ -104,6 +104,9 @@ supabase.channel('dots')
 1. Make every pair of stickers and sort the pairs from short to long distance (in wall pixels).
 2. Walk through the pairs and connect a pair when **both** stickers have fewer than `LINES.max`
    lines and **at least one** has fewer than `LINES.min`.
+3. If the stickers still form separate groups (for example two clusters far apart), connect the
+   groups with their shortest possible line until everything is **one web**. Stickers with room go
+   first; only if there is no other way may a sticker get one line more than `LINES.max`.
 
 Short connections always go first, so stickers connect to their near neighbours. Because the whole
 set is recalculated, an existing line can move when a new sticker lands closer.
@@ -140,7 +143,7 @@ dot tunnel/
     ├── recognition.js       Which colours to look for, and finding the sticker dots (detect)
     ├── drawing.js           Drawing stickers, lines, shapes and the wall window
     ├── calibration.js       Everything for the calibration: homography, chessboard, 4 corner clicks
-    ├── lines.js             Which stickers are connected: shortest pairs first, min/max lines per sticker
+    ├── lines.js             Which stickers are connected: shortest pairs first, min/max lines per sticker, one web
     ├── counts.js            Counting: physical stickers on the wall vs digital circles, per colour
     ├── removing.js          Removing circles whose real sticker was taken off (screen + database)
     ├── database.js          Every connection with Supabase: login, saving and deleting stickers, loading colours
@@ -185,7 +188,7 @@ state): the functions use the shared state in `main.js` (stickers, lines, canvas
 | main.js | Coordinate spaces | `sync`, `toPx`, `fromPx`, `spc` | Convert between normalised wall coordinates (0..1) and pixels |
 | main.js | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
 | removing.js | Removing | `checkGone`, `removeStickers`, `pauseGone`, `drawSuspects` | When the wall shows fewer dots of a colour than there are circles, the longest-unseen circles of that colour get a red ring; after `COUNTS.goneS` s unseen they are removed (screen + database). Nothing is removed when more than `COUNTS.maxGone` seem gone at once (someone in front of the wall) |
-| lines.js | Lines | `calculateConnections`, `setLines` | Shortest-pairs-first connection with a min/max number of lines per sticker |
+| lines.js | Lines | `calculateConnections`, `setLines` | Shortest-pairs-first connection with a min/max number of lines per sticker, always one connected web |
 | main.js | Frame loop | `frame` | Calls `rectify`, `detect` and `track` (or `stepChess` while not calibrated), then all the drawing |
 | database.js | Database | `startDatabase`, `getToken`, `dbRequest`, `saveSticker`, `deleteSticker`, `clearDatabase`, `deleteSessionOnClose`, `loadColours` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), deletes the row of a removed sticker, deletes the rows of this session on clear and when the page closes, loads the colours from `dot_counts` |
 | counts.js | Counting | `buildCountChips`, `countWall`, `countPerColour`, `updateCounts` | Per colour: physical stickers seen on the wall (median over the last `COUNTS.windowS` s) and digital circles (confirmed stickers); an orange border when they differ. The page is only touched when a number changes |

@@ -8,7 +8,12 @@
    1. make every possible pair of stickers and sort them from short to long
    2. walk through the pairs: connect a pair when both stickers still have room (< LINES.max)
       and at least one of them still needs more lines (< LINES.min)
-   Short connections are always chosen first, so the result is a tidy web of near neighbours. */
+   3. never two separate webs: if the stickers still fall apart into groups that no line connects (for
+      example two clusters far apart on the wall), walk through the pairs again and connect every pair whose
+      stickers are in different groups, until there is one group. Pairs with room come first; only when
+      that is not possible may a sticker get one line more than LINES.max.
+   Short connections are always chosen first, so the result is a tidy web of near neighbours, and the
+   groups are always joined by their shortest possible line. */
 function calculateConnections() {
     const pos = stickers.map(s => spc(s.n));   // wall pixels, so width and height count equally
     const pairs = [];
@@ -19,15 +24,27 @@ function calculateConnections() {
 
     const lineCount = new Array(stickers.length).fill(0);
     const connections = [];
+    // groups of stickers that are connected (directly or through other stickers): group[i] points to another
+    // sticker of the same group; following the pointers ends at the group's "leader" (find).
+    const group = stickers.map((_, i) => i);
+    const find = i => group[i] === i ? i : (group[i] = find(group[i]));
+    const connect = (a, b) => {
+        connections.push([stickers[a].id, stickers[b].id]);   // stored as sticker ids
+        lineCount[a]++;
+        lineCount[b]++;
+        group[find(a)] = find(b);   // the two groups are one group now
+    };
     pairs.forEach(({ a, b }) => {
         const bothHaveRoom = lineCount[a] < LINES.max && lineCount[b] < LINES.max;
         const oneNeedsMore = lineCount[a] < LINES.min || lineCount[b] < LINES.min;
-        if (bothHaveRoom && oneNeedsMore) {
-            connections.push([stickers[a].id, stickers[b].id]);   // stored as sticker ids
-            lineCount[a]++;
-            lineCount[b]++;
-        }
+        if (bothHaveRoom && oneNeedsMore) connect(a, b);
     });
+    // 3. join separate groups: first only with stickers that have room, then (if still needed) with any
+    [true, false].forEach(needRoom => pairs.forEach(({ a, b }) => {
+        if (find(a) === find(b)) return;   // already in the same group
+        if (needRoom && (lineCount[a] >= LINES.max || lineCount[b] >= LINES.max)) return;
+        connect(a, b);
+    }));
     return connections;
 }
 // Sets the new lines and remembers when each line first appeared, so new lines can grow in.

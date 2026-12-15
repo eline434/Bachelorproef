@@ -31,7 +31,7 @@ js/recognition.js      which colours to look for (PALETTE, colour checkboxes) an
 js/drawing.js          drawing: stickers + lines (drawRegistry), wall window, shapes that light up
 js/calibration.js      everything for the calibration: homography maths, H, rectify(), chessboard, 4 corner clicks
 js/database.js         every connection with Supabase: login, save/delete stickers, load colours
-js/lines.js            which stickers get a line (calculateConnections, setLines)
+js/lines.js            which stickers get a line (calculateConnections, setLines); always one connected web
 js/counts.js           counting: physical stickers on the wall vs digital circles, per colour (counter chips)
 js/removing.js         removing circles whose real sticker was taken off (checkGone, red rings)
 js/main.js             shared state, coordinate helpers, tracking, frame loop, button wiring, webcam
