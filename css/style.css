@@ -162,6 +162,29 @@ canvas {
     display: contents
 }
 
+/* checkbox + Learn button of one colour */
+.colour {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px
+}
+
+button.learn {
+    padding: 2px 8px;
+    font-size: 12px
+}
+
+/* the colour that is being learned right now */
+button.learn.busy {
+    background: #00e5ff;
+    border-color: #00a5b8
+}
+
+button:disabled {
+    opacity: .4;
+    cursor: default
+}
+
 .sw {
     width: 12px;
     height: 12px;
