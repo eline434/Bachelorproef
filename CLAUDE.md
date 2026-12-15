@@ -24,14 +24,15 @@ No build step, no dependencies, no modules: plain HTML, CSS and JavaScript. Serv
 ```
 tunnel.html            the page: controls (buttons, sliders), #view and #rect canvases, script tags
 css/style.css          layout and theme
-js/config.js           settings people change: COLOURS, COLOUR_DEFAULTS, COLOUR_REFRESH_S, CHESS, LINES, SHAPES, COUNTS
+js/config.js           settings people change: COLOURS, COLOUR_DEFAULTS, COLOUR_REFRESH_S, LEARN, CHESS, LINES, SHAPES, GLOW, COUNTS
 js/supabase.local.js   Supabase url, publishable key, login (NOT in git, see .gitignore)
 js/supabase.example.js template for supabase.local.js
-js/recognition.js      which colours to look for (PALETTE, colour checkboxes) and detect(): finding the dots
-js/drawing.js          drawing: stickers + lines (drawRegistry), wall window, shapes that light up
+js/recognition.js      which colours to look for (PALETTE, colour checkboxes + Learn buttons) and detect(): finding the dots
+js/learning.js         learning colours from the camera: click stickers, Lab (a, b) average, localStorage, rings
+js/drawing.js          drawing: stickers + lines (drawRegistry), wall window, shapes that light up (drawGlow: sides traced, then a faint fill)
 js/calibration.js      everything for the calibration: homography maths, H, rectify(), chessboard, 4 corner clicks
 js/database.js         every connection with Supabase: login, save/delete stickers, load colours
-js/lines.js            which stickers get a line (calculateConnections, setLines)
+js/lines.js            which stickers get a line (calculateConnections, setLines); always one connected web
 js/counts.js           counting: physical stickers on the wall vs digital circles, per colour (counter chips)
 js/removing.js         removing circles whose real sticker was taken off (checkGone, red rings)
 js/main.js             shared state, coordinate helpers, tracking, frame loop, button wiring, webcam
@@ -43,12 +44,12 @@ supabase/dot_counts.sql colours table (color, hex, category, count) + trigger th
 
 - They are **classic scripts** sharing **one global scope**: a `const`, `let` or `function` at the top
   level of one file is visible in all the others. There are no imports or exports.
-- Load order in `tunnel.html`: `config.js` → `supabase.local.js` → `recognition.js` → `drawing.js` →
+- Load order in `tunnel.html`: `config.js` → `supabase.local.js` → `recognition.js` → `learning.js` → `drawing.js` →
   `calibration.js` → `database.js` → `lines.js` → `counts.js` → `removing.js` → `main.js`.
 - **Every file except main.js only defines things** (functions, settings, its own state). Its functions use
   state from other files only *when called*, so the load order between them does not matter.
 - **main.js is loaded last and is the only file that runs things**: it creates the shared state, calls
-  `setPalette(COLOURS)` and `startDatabase()` at load, wires the buttons, and starts `frame()` when the
+  `loadLearned()`, `setPalette(COLOURS)` and `startDatabase()` at load, wires the buttons, and starts `frame()` when the
   webcam starts. Something new that must run at page load: put it in a function in its own file and call
   it from main.js (like `startDatabase()`), never as loose top-level code in another file.
 - When moving code between files: keep it verbatim, update the header comment of each file, the script
@@ -66,8 +67,10 @@ supabase/dot_counts.sql colours table (color, hex, category, count) + trigger th
 | `noteUntil` | main.js | status line keeps a message until this time |
 | `H`, `Hinv`, `calPts`, `calibrating`, `chessOn` and the other `chess*` | calibration.js | calibration |
 | `PALETTE`, `PAL_BY_NAME`, `disabledColours` | recognition.js | colours to recognise |
+| `LEARNED`, `learning` | learning.js | learned colours (name → `{ a, b, n }`, saved in localStorage `tunnel_learned_colours`); the colour being learned right now (null otherwise) |
 | `wallWin`, `wallCtx`, `litShape`, `nextShapeAt` | drawing.js | wall window, lit shape |
-| `lineBorn` | lines.js | when each line appeared (for the grow-in animation) |
+| `stickerBorn` | drawing.js | when each new sticker was placed (set in `addSticker`), for its light-up glow (`LINES.pulseMs`); deleted when the glow is over |
+| `lineBorn`, `lineEnds`, `lineGone` | lines.js | when each line appeared (grow-in animation); where its two stickers are; lines that went away and are shrinking (deleted in `drawRegistry` when done) |
 | `wallHistory`, `wallCounts` | counts.js | recent per-colour dot counts and their median (physical stickers on the wall; null when not calibrated) |
 | `DB`, `DB_KEY`, `session`, `SESSION_ID`, `paletteJson` | database.js | Supabase connection |
 
@@ -78,21 +81,26 @@ sync()                                   VW/VH from the video, RH from the aspec
 draw video into #view
 if calibrated (H):
     rectify()            calibration.js  camera → straight-on wall into #rect (RW x RH)
+    learnStep()          learning.js     while learning: measures the clicked sticker (before anything is drawn)
     dots = detect(rect)  recognition.js  round blobs in the palette colours, in wall pixels
-    track(now)           main.js         dots that stay still for "Hold still" become stickers → addSticker()
     countWall(dots)      counts.js       physical stickers on the wall (median over COUNTS.windowS)
-    checkGone(now)       removing.js     fewer dots than circles of a colour → longest-unseen circles are suspects;
+    if learning:         cands = [], pauseGone(now): no stickers added or removed while learning
+    else:
+      track(now)         main.js         dots that stay still for "Hold still" become stickers → addSticker(),
+                                         then followLearned() (learning.js) nudges a learned colour
+      checkGone(now)     removing.js     fewer dots than circles of a colour → longest-unseen circles are suspects;
                                          unseen for COUNTS.goneS → removeStickers() (not if > COUNTS.maxGone)
 else:
     dots = detect(video) only while clicking 4 corners (clicks snap to dots)
     stepChess(now)       calibration.js  tries to find the chessboard while it is shown
     pauseGone(now)       removing.js     keeps every circle fresh, so nothing is removed while not calibrated
 updateShapes(now)        drawing.js      picks/ends the lit shape
-drawRegistry(...)        drawing.js      stickers + lines on #view and #rect
+drawRegistry(...)        drawing.js      stickers + lines + glow of new stickers on #view and #rect
 drawCalibration(vctx)    calibration.js  corner clicks, found squares, wall outline
 drawSuspects(rctx)       removing.js     red rings around circles whose dot seems gone
+drawLearning(rctx)       learning.js     cyan ring (measuring) and green rings (measured) while learning
 drawWallWindow()         drawing.js      projector window: the chessboard, or only the lines (no dots)
-status line
+status line              learnStatus() (learning.js) while learning
 ```
 
 `addSticker()` (main.js) → `setLines(calculateConnections())` (lines.js) → `updateCounts()` (counts.js)
@@ -101,7 +109,8 @@ status line
 
 ## Data
 
-- **dot** (from `detect`, every frame): `[x, y, radius, colourName]` in pixels of the searched image.
+- **dot** (from `detect`, every frame): `[x, y, radius, colourName, a, b]` in pixels of the searched image;
+  `a`, `b` = average Lab colour of the blob, only for learned colours (`null` otherwise).
 - **candidate** (`cands`): a dot being watched until it has stood still for the hold time.
 - **sticker**: `{ id, n: [x, y], colour, lastSeen }` (`lastSeen` = last frame a dot of its colour was on its spot). `n` is **normalised wall coordinates 0..1** when calibrated
   (camera 0..1 otherwise). Convert with `spc(n)` (→ wall pixels), `toPx(n)` (→ camera pixels),
@@ -111,6 +120,11 @@ status line
   **name**. The list comes from `COLOURS` in config.js first, then from the Supabase `dot_counts` table
   (`loadColours`, every `COLOUR_REFRESH_S` s), which **replaces** it; config.js only adds detection settings
   by name.
+- **Detection per pixel** (`detect`): a **learned** colour (`LEARNED[name]`) is matched in Lab (a, b) with
+  `learnDist` (hue difference fully, strength difference half) within `learnedLimit(name)`, and the pixel must
+  be at least half as colourful as the colour (so the white wall never matches). Learned colours go first;
+  if none matches, the **not learned** colours are matched on the hue of their hex (`tolerance`, `minBright`,
+  "Colour strength" slider). In both cases the nearest colour wins. A grey hex can be detected once learned.
 
 ## Calibration
 

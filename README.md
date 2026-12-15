@@ -31,12 +31,18 @@ No build step, no dependencies: plain HTML, CSS and JavaScript.
      on the projector (double-click). The app finds the board and calculates the homography automatically.
    - **Calibrate wall (4 corners)**: click the top-left, top-right, bottom-right and bottom-left
      corner dot in the camera view. Clicks snap to the nearest detected dot.
-3. Place stickers on the wall. Once a dot has stayed still for the time set in *Hold still for (s)*,
+3. Optional but recommended: **learn the colours**. The printed stickers never look exactly like their
+   hex code on the webcam. Press **Learn** next to a colour, click a few stickers of that colour in the
+   straight-on view (cyan ring = measuring, green ring = done), spread over the wall, then press **Done**.
+   A ✓ appears after the name. Learned colours are saved in this browser; learn again when the camera, the
+   light or the wall changes. **Forget learned colours** goes back to the hex codes. While learning, no
+   stickers are added or removed.
+4. Place stickers on the wall. Once a dot has stayed still for the time set in *Hold still for (s)*,
    it becomes a permanent sticker. After every new sticker, the lines are recalculated
    (see *Lines* below).
-4. Below the status line, a counter shows how many confirmed stickers there are per colour
+5. Below the status line, a counter shows how many confirmed stickers there are per colour
    (blue, pink, yellow) and in total. Candidates that are still being checked are not counted.
-5. **Copy** exports the stickers, lines and counts per colour as JSON (coordinates 0..1 in wall space).
+6. **Copy** exports the stickers, lines and counts per colour as JSON (coordinates 0..1 in wall space).
 
 The sliders set colour strength, minimum and maximum dot size, and hold time.
 **Un-calibrate** and **Clear stickers and lines** reset the state.
@@ -94,8 +100,12 @@ supabase.channel('dots')
 | `COLOUR_REFRESH_S` | How often (seconds) the app checks the database for changed colours |
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
-| `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
-| `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart), how long (`showMs`), and how it looks (`glow`, `glowSize`, `fill`, `colour`), with a separate look for the wall window in `SHAPES.wall` |
+| `LINES.growMs` | Duration of the grow-in animation of a new line, and of the shrink animation of a line that goes away, in ms (0 = off) |
+| `LINES.width` | Thickness of the lines (the dark edge around them is twice as wide) |
+| `LINES.pulseMs` | How long a new sticker lights up (soft white glow, also on the projector), in ms (0 = off) |
+| `LEARN` | Learning colours: frames measured per clicked sticker, search radius around the click, how far a sticker may be from its learned colour (`minLimit`, `strengthPart`, `maxRoom`), and `follow` (how strongly a learned colour follows the light, 0 = off) |
+| `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart) |
+| `GLOW` | How a shape lights up: brightness of the light inside (`alpha`) and how long it lasts (`ms`) |
 
 ### Lines
 
@@ -103,19 +113,25 @@ supabase.channel('dots')
 1. Make every pair of stickers and sort the pairs from short to long distance (in wall pixels).
 2. Walk through the pairs and connect a pair when **both** stickers have fewer than `LINES.max`
    lines and **at least one** has fewer than `LINES.min`.
+3. If the stickers still form separate groups (for example two clusters far apart), connect the
+   groups with their shortest possible line until everything is **one web**. Stickers with room go
+   first; only if there is no other way may a sticker get one line more than `LINES.max`.
 
 Short connections always go first, so stickers connect to their near neighbours. Because the whole
 set is recalculated, an existing line can move when a new sticker lands closer.
 
 New lines grow in from the older sticker to the newer one (`setLines()` remembers when each line
-appeared; `drawRegistry()` draws it partly until `LINES.growMs` has passed). Lines that already
+appeared; `drawRegistry()` draws it partly until `LINES.growMs` has passed), with a soft start and a
+soft stop and a small light on the growing end that fades as the line arrives. Lines that go away
+(a sticker removed, a new sticker changing the set, "Clear") shrink back the same way over `LINES.growMs`
+(`lineGone`), towards the sticker that stays. Lines that already
 existed are not animated again.
 
 ### Shapes that light up
 
-Now and then the inside of one closed shape in the line web lights up with a soft glow, fading in and
-out over `SHAPES.showMs`. The glow is brightest along the inside of the edges and fades towards the
-middle, on top of a faint fill; it is clipped to the shape, so the lines themselves don't change. After it fades, the next one follows after a random
+Now and then one closed shape in the line web lights up for `GLOW.ms`: its sides are traced with a
+bright line, one after another, then a faint light fills the shape and everything fades out. The
+lines themselves don't change. After it fades, the next one follows after a random
 pause between `SHAPES.minGapS` and `SHAPES.maxGapS` seconds.
 
 `findShapes()` looks for:
@@ -124,7 +140,7 @@ pause between `SHAPES.minGapS` and `SHAPES.maxGapS` seconds.
   triangles) and no crossing sides (a "bow tie").
 
 Only fully grown lines count, so a shape never lights up half-drawn. `updateShapes()` picks a random
-shape once per frame when it's time; `drawShape()` draws it in both the screen views and the wall window.
+shape once per frame when it's time; `drawGlow()` draws it in both the screen views and the wall window.
 
 ## Architecture
 
@@ -137,9 +153,10 @@ dot tunnel/
     ├── supabase.example.js  Template for the Supabase settings
     ├── supabase.local.js    Your Supabase URL, key and login (not in git)
     ├── recognition.js       Which colours to look for, and finding the sticker dots (detect)
+    ├── learning.js          Learning what each colour really looks like on the camera (Learn buttons)
     ├── drawing.js           Drawing stickers, lines, shapes and the wall window
     ├── calibration.js       Everything for the calibration: homography, chessboard, 4 corner clicks
-    ├── lines.js             Which stickers are connected: shortest pairs first, min/max lines per sticker
+    ├── lines.js             Which stickers are connected: shortest pairs first, min/max lines per sticker, one web
     ├── counts.js            Counting: physical stickers on the wall vs digital circles, per colour
     ├── removing.js          Removing circles whose real sticker was taken off (screen + database)
     ├── database.js          Every connection with Supabase: login, saving and deleting stickers, loading colours
@@ -163,18 +180,20 @@ webcam ──► camera canvas (#view)
 
 ### Modules
 
-`recognition.js`, `drawing.js`, `calibration.js`, `database.js`, `lines.js`, `counts.js` and `removing.js` are loaded before `main.js`. They only define functions (and their own
+`recognition.js`, `learning.js`, `drawing.js`, `calibration.js`, `database.js`, `lines.js`, `counts.js` and `removing.js` are loaded before `main.js`. They only define functions (and their own
 state): the functions use the shared state in `main.js` (stickers, lines, canvases) when `main.js` calls them.
 
 | File | Part | Functions | Role |
 |---|---|---|---|
 | recognition.js | Colour helpers | `hueOf`, `hueDist` | Convert colours to hue and compare hues for colour classification |
-| recognition.js | Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4) |
-| drawing.js | Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
+| recognition.js | Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4). Learned colours are matched in Lab (a, b), the others on the hue of their hex |
+| learning.js | Learning colours | `loadLearned`, `startLearning`, `learnClick`, `learnStep`, `finishLearning`, `forgetLearned`, `followLearned`, `drawLearning` | Measures clicked stickers in Lab (a, b), averages them into a learned colour (saved in localStorage), and lets it follow slow changes in the light |
+| learning.js | Matching | `rgbToAb`, `learnDist`, `learnLimit`, `learnedLimit` | Colour maths and how far a pixel may be from a learned colour |
+| drawing.js | Rendering | `drawRegistry`, `stickerBorn` | Draws stickers and lines on any canvas, and a glow around a sticker that was just placed |
 | drawing.js | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector: the chessboard, then only the lines (no dots, the real stickers are already on the wall) |
-| drawing.js | Shapes | `findShapes`, `updateShapes`, `drawShape` | Now and then lights up a triangle or four-sided shape in the line web |
+| drawing.js | Shapes | `findShapes`, `updateShapes`, `drawGlow` | Now and then lights up a triangle or four-sided shape in the line web |
 | main.js | Helpers | `$`, `hexToRgb` | Element lookup, hex colour to RGB |
-| recognition.js | Colour list | `setPalette`, `buildColourControls` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox per colour |
+| recognition.js | Colour list | `setPalette`, `buildColourControls` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a Learn button per colour |
 | calibration.js | Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
 | calibration.js | Calibration state | `H`, `Hinv`, `calPts`, `calibrating`, `setH` | The homography (wall → camera); changing it keeps stickers in place |
 | calibration.js | Straight-on wall | `rectify` | Uses H to copy the wall from the camera image into the straight-on view |
@@ -184,7 +203,7 @@ state): the functions use the shared state in `main.js` (stickers, lines, canvas
 | main.js | Coordinate spaces | `sync`, `toPx`, `fromPx`, `spc` | Convert between normalised wall coordinates (0..1) and pixels |
 | main.js | Tracking | `track`, `addSticker` | A candidate has to stay still for *hold* seconds before it becomes a sticker |
 | removing.js | Removing | `checkGone`, `removeStickers`, `pauseGone`, `drawSuspects` | When the wall shows fewer dots of a colour than there are circles, the longest-unseen circles of that colour get a red ring; after `COUNTS.goneS` s unseen they are removed (screen + database). Nothing is removed when more than `COUNTS.maxGone` seem gone at once (someone in front of the wall) |
-| lines.js | Lines | `calculateConnections`, `setLines` | Shortest-pairs-first connection with a min/max number of lines per sticker |
+| lines.js | Lines | `calculateConnections`, `setLines` | Shortest-pairs-first connection with a min/max number of lines per sticker, always one connected web |
 | main.js | Frame loop | `frame` | Calls `rectify`, `detect` and `track` (or `stepChess` while not calibrated), then all the drawing |
 | database.js | Database | `startDatabase`, `getToken`, `dbRequest`, `saveSticker`, `deleteSticker`, `clearDatabase`, `deleteSessionOnClose`, `loadColours` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), deletes the row of a removed sticker, deletes the rows of this session on clear and when the page closes, loads the colours from `dot_counts` |
 | counts.js | Counting | `buildCountChips`, `countWall`, `countPerColour`, `updateCounts` | Per colour: physical stickers seen on the wall (median over the last `COUNTS.windowS` s) and digital circles (confirmed stickers); an orange border when they differ. The page is only touched when a number changes |

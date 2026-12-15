@@ -15,7 +15,8 @@
         <button id="cal">Calibrate wall (4 corners)</button>
         <button id="reset">Un-calibrate</button>
         <button id="clear">Clear stickers and lines</button>
-        <span id="colourToggles" class="toggles"><!-- one checkbox per colour, built by main.js --></span>
+        <span id="colourToggles" class="toggles"><!-- one checkbox + Learn button per colour, built by recognition.js --></span>
+        <button id="forget">Forget learned colours</button>
         <label>Colour strength<input type="range" id="smin" min="15" max="80" value="35"></label>
         <label>Min dot size<input type="range" id="amin" min="2" max="200" value="8"></label>
         <label>Max dot size<input type="range" id="amax" min="20" max="2000" value="400"></label>
@@ -38,7 +39,8 @@
         </figure>
         <figure><canvas id="rect" width="480" height="320"></canvas>
             <figcaption>Wall seen straight-on (after homography). Stickers are detected here: yellow rings are
-                candidates being checked, filled dots are confirmed stickers.</figcaption>
+                candidates being checked, filled dots are confirmed stickers. While learning a colour, click its
+                stickers here.</figcaption>
         </figure>
     </div>
     <p style="margin:14px 0 4px;font-size:13px;color:var(--mute)">Homography H (wall → camera)</p>
@@ -47,6 +49,7 @@
     <script src="js/config.js"></script>
     <script src="js/supabase.local.js"></script>
     <script src="js/recognition.js"></script>
+    <script src="js/learning.js"></script>
     <script src="js/drawing.js"></script>
     <script src="js/calibration.js"></script>
     <script src="js/database.js"></script>

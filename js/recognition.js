@@ -1,7 +1,8 @@
 /* recognition.js: recognising the sticker dots in the camera image.
    - which colours to look for (PALETTE: config.js first, then the Supabase dot_counts table via database.js),
      with one checkbox per colour in the controls (the counters are built by counts.js)
-   - detect(): finds round blobs of those colours
+   - detect(): finds round blobs of those colours. A colour that was LEARNED from the camera (learning.js)
+     is matched on its learned value; the others on the hue of their hex
    Loaded before main.js (see tunnel.html). It only defines functions and settings: they use the shared state
    in main.js (the canvases, stickers, the status line) when they are called. main.js calls setPalette(COLOURS)
    once at start and detect() every frame. */
@@ -24,19 +25,26 @@ function setPalette(list) {
     });
     PAL_BY_NAME = new Map(PALETTE.map(c => [c.name, c]));
     buildColourControls();
-    const grey = PALETTE.filter(c => c.grey).map(c => c.name);
-    if (grey.length) { $('status').textContent = `Can't detect ${grey.join(', ')}: the colour is too grey (white/grey/black has no hue).`; noteUntil = performance.now() + 8000; }
+    const grey = PALETTE.filter(c => c.grey && !LEARNED[c.name]).map(c => c.name);
+    if (grey.length) { $('status').textContent = `Can't detect ${grey.join(', ')}: the colour is too grey (white/grey/black has no hue). Learn it from the camera.`; noteUntil = performance.now() + 8000; }
 }
-// One checkbox (in the controls) and one counter (below the status) per colour.
+// One checkbox + Learn button (in the controls) and one counter (below the status) per colour.
+// A ✓ after the name means the colour was learned from the camera (learning.js).
 function buildColourControls() {
     const toggles = $('colourToggles'); toggles.replaceChildren();
     PALETTE.forEach(c => {
         const lab = document.createElement('label'); lab.className = 'chk';
         const box = document.createElement('input'); box.type = 'checkbox'; box.checked = !disabledColours.has(c.name);
         box.onchange = () => { box.checked ? disabledColours.delete(c.name) : disabledColours.add(c.name); };
-        lab.append(box, ' ' + label(c.name)); toggles.append(lab);
+        lab.append(box, ' ' + label(c.name) + (LEARNED[c.name] ? ' ✓' : ''));
+        const learn = document.createElement('button'); learn.className = 'learn'; learn.dataset.colour = c.name;
+        learn.title = 'Learn this colour: click stickers of it in the straight-on view, then press Done';
+        learn.onclick = () => learning && learning.name === c.name ? finishLearning() : startLearning(c.name);
+        const group = document.createElement('span'); group.className = 'colour'; group.append(lab, learn);
+        toggles.append(group);
     });
-    buildCountChips();   // one counter per colour (counts.js)
+    updateLearnButtons();   // the text of the Learn buttons (learning.js)
+    buildCountChips();      // one counter per colour (counts.js)
 }
 
 /* ---------- colour helpers ---------- */
@@ -52,7 +60,16 @@ const hueDist = (a, b) => { const x = Math.abs(a - b) % 360; return x > 180 ? 36
    src is the image to search in (the rectified wall when calibrated, the raw camera otherwise),
    sw x sh its size. Returns [x, y, radius, colour name] in src pixels.
    On the rectified wall stickers are true circles, so the shape check is strict there;
-   on the raw (tilted) camera image they look like ovals, so it is loose. */
+   on the raw (tilted) camera image they look like ovals, so it is loose.
+   Every pixel gets the colour it matches best:
+   1. learned colours first (learning.js): the nearest learned colour in Lab (a, b), within its limit.
+      The pixel must also be colourful enough (at least half the strength of that colour), so the white wall
+      never matches a pale colour. "Colour strength" does not apply here: learning is what makes pale
+      colours work.
+   2. if no learned colour matches, the colours that are not learned: the nearest hue of their hex,
+      within their tolerance, for pixels above "Colour strength" and their minimum brightness.
+   For blobs of a learned colour, the average (a, b) is returned too, so the learned colour can follow
+   the light (followLearned in learning.js). */
 const SHAPE = {
     wall: { minAsp: .8, minFill: .65, maxFill: .9 },
     camera: { minAsp: .6, minFill: .5, maxFill: 1 },
@@ -64,28 +81,48 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
     const px = dctx.getImageData(0, 0, W, Ht).data;
     const m = new Uint8Array(W * Ht);   // 0 = none, otherwise 1 + index in PALETTE
     const smin = +$('smin').value / 100;
-    const act = PALETTE.map((c, i) => ({ ...c, idx: i + 1 })).filter(c => !c.grey && !disabledColours.has(c.name));
+    const act = PALETTE.map((c, i) => ({ ...c, idx: i + 1 })).filter(c => !disabledColours.has(c.name) && (LEARNED[c.name] || !c.grey));
+    const byHue = act.filter(c => !LEARNED[c.name]);
+    const byLab = act.filter(c => LEARNED[c.name]).map(c => {
+        const L = LEARNED[c.name];
+        return { ...c, L, limit: learnedLimit(c.name), minC: Math.max(LEARN.minChroma, .5 * Math.hypot(L.a, L.b)) };
+    });
+    const pa = byLab.length ? new Float32Array(W * Ht) : null, pb = byLab.length ? new Float32Array(W * Ht) : null;
     for (let i = 0; i < W * Ht; i++) {
         const r = px[i * 4], gg = px[i * 4 + 1], b = px[i * 4 + 2];
         const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), d = mx - mn;
-        if (!d || d / mx < smin) continue;
-        let h = mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4;
-        h *= 60; if (h < 0) h += 360;
-        const v = mx / 255;
-        for (let j = 0; j < act.length; j++) {   // first matching colour wins
-            const c = act[j];
-            if (hueDist(h, c.hue) <= c.tolerance && v >= c.minBright) { m[i] = c.idx; break; }
+        if (!d) continue;   // pure grey: no colour at all
+        let best = 0, bestDist = Infinity;
+        if (byLab.length) {   // 1. learned colours
+            const [la, lb] = rgbToAb(r, gg, b), C = Math.hypot(la, lb);
+            pa[i] = la; pb[i] = lb;
+            for (let j = 0; j < byLab.length; j++) {
+                const c = byLab[j]; if (C < c.minC) continue;
+                const dist = learnDist(la, lb, c.L);
+                if (dist <= c.limit && dist < bestDist) { bestDist = dist; best = c.idx; }
+            }
         }
+        if (!best && byHue.length && d / mx >= smin) {   // 2. colours that are not learned: hue of the hex
+            let h = mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4;
+            h *= 60; if (h < 0) h += 360;
+            const v = mx / 255;
+            for (let j = 0; j < byHue.length; j++) {   // the nearest hue wins
+                const c = byHue[j], dist = hueDist(h, c.hue);
+                if (dist <= c.tolerance && v >= c.minBright && dist < bestDist) { bestDist = dist; best = c.idx; }
+            }
+        }
+        m[i] = best;
     }
     const amin = +$('amin').value, amax = +$('amax').value;
     const seen = new Uint8Array(W * Ht), st = new Int32Array(W * Ht), out = [];
     for (let s = 0; s < W * Ht; s++) {
         if (!m[s] || seen[s]) continue;
         const cls = m[s]; let sp = 0; st[sp++] = s; seen[s] = 1;
-        let a = 0, sx = 0, sy = 0, x0 = W, x1 = 0, y0 = Ht, y1 = 0;
+        let a = 0, sx = 0, sy = 0, sa = 0, sb = 0, x0 = W, x1 = 0, y0 = Ht, y1 = 0;
         while (sp) {
             const i = st[--sp], x = i % W, y = (i / W) | 0;
             a++; sx += x; sy += y;
+            if (pa) { sa += pa[i]; sb += pb[i]; }
             if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
             if (x > 0 && m[i - 1] === cls && !seen[i - 1]) { seen[i - 1] = 1; st[sp++] = i - 1; }
             if (x < W - 1 && m[i + 1] === cls && !seen[i + 1]) { seen[i + 1] = 1; st[sp++] = i + 1; }
@@ -96,7 +133,8 @@ function detect(src, sw, sh, shape = SHAPE.camera) {
         const bw = x1 - x0 + 1, bh = y1 - y0 + 1, asp = bw / bh, fill = a / (bw * bh);
         if (a < amin || a > amax || asp < shape.minAsp || asp > 1 / shape.minAsp || fill < shape.minFill || fill > shape.maxFill) continue;
         const k = sw / W;
-        out.push([(sx / a + .5) * k, (sy / a + .5) * k, Math.sqrt(a / Math.PI) * k, PALETTE[cls - 1].name]);
+        const name = PALETTE[cls - 1].name, learned = !!LEARNED[name];
+        out.push([(sx / a + .5) * k, (sy / a + .5) * k, Math.sqrt(a / Math.PI) * k, name, learned ? sa / a : null, learned ? sb / a : null]);
     }
     return out;
 }

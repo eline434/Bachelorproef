@@ -17,6 +17,20 @@ const COLOUR_DEFAULTS = { tolerance: 25, minBright: .35 };
 // How often the app checks the database for new or changed colours (seconds).
 const COLOUR_REFRESH_S = 10;
 
+/* ---------- LEARNING COLOURS ----------
+   Press "Learn" next to a colour, click a few of its stickers in the straight-on view, press "Done".
+   (See learning.js for how it works.) Colour values are in Lab a/b units: 0 = grey,
+   about 15 = a pale colour, 60+ = a very strong colour.
+   frames       = how many frames each clicked sticker is measured (more = a steadier average)
+   clickRadius  = how far around the click (wall pixels) to look for the sticker
+   minChroma    = a pixel must be at least this colourful to count (the white wall is about 0..5)
+   minLimit     = how far a sticker may be from its learned colour and still match: at least this...
+   strengthPart = ...or this part of the colour's strength, if that is more (strong colours vary more)
+   maxRoom      = a colour with no other learned colour nearby may accept up to this much
+   follow       = every confirmed sticker pulls its learned colour this part of the way towards what the
+                  camera sees now, so the colour follows slow changes in the light (0 = off) */
+const LEARN = { frames: 20, clickRadius: 10, minChroma: 6, minLimit: 12, strengthPart: .35, maxRoom: 18, follow: .15 };
+
 /* ---------- CHESSBOARD CALIBRATION ----------
    cols x rows = number of squares shown in the wall window during "Calibrate with chessboard".
    The board fills the whole window. Keep both numbers odd, so all four corner squares are white
@@ -27,26 +41,26 @@ const CHESS = { cols: 15, rows: 9 };
 /* ---------- LINES BETWEEN STICKERS ----------
    min = every sticker gets at least this many lines (if there are enough stickers)
    max = no sticker ever gets more than this many lines
-   growMs = how long a new line takes to grow from one sticker to the other (milliseconds, 0 = no animation) */
-const LINES = { min: 2, max: 7, growMs: 600 };
+   growMs = how long a new line takes to grow from one sticker to the other, and a line that goes away to shrink back
+            (milliseconds, 0 = no animation)
+   pulseMs = how long a new sticker lights up: a soft white glow that swells and fades (milliseconds, 0 = off)
+   width = thickness of the white line in pixels of the straight-on view (was 2.5); the dark edge around it is
+           twice as wide. In the wall window it grows with the window size. */
+const LINES = { min: 2, max: 7, growMs: 600, pulseMs: 1200, width: 1.2 };
 
 /* ---------- SHAPES THAT LIGHT UP ----------
    Now and then a closed shape in the web of lines (a triangle or a four-sided shape) lights up softly,
    fades in and fades out again. Only shapes whose lines are fully grown are picked.
    minGapS / maxGapS = random pause between two shapes (seconds)
-   showMs = how long one shape stays lit, fade in + fade out included (milliseconds)
-   Only the inside of the shape lights up; the lines themselves don't change.
-   glow = brightness of the glow along the inside of the edges (0..1)
-   glowSize = how far the glow reaches into the shape (part of the distance from the middle to the nearest edge)
-   fill = brightness of the soft light filling the whole shape (0..1, 0 = only the edge glow)
-   colour = colour of the light
-   wall = different look for the wall window (projector). Anything listed here replaces the value above
-          for the wall window only; anything left out stays the same as on the screen views. */
-const SHAPES = {
-   minGapS: 1, maxGapS: 6, showMs: 3000,
-   glow: .8, glowSize: .7, fill: .12, colour: '#ffffff',
-   wall: { glow: .5, glowSize: .5, fill: .05 },
-};
+   How a shape looks: see GLOW below. */
+const SHAPES = { minGapS: 1, maxGapS: 6 };
+
+/* ---------- HOW A SHAPE LIGHTS UP ----------
+   First the shape's sides are traced with a bright line, one after another, then a faint light fills
+   the shape, and everything fades out.
+   alpha = brightness of the light inside the shape (0..1)
+   ms = how long one shape stays lit, fade in + fade out included (milliseconds) */
+const GLOW = { alpha: .5, ms: 3000 };
 
 /* ---------- COUNTING AND REMOVING ----------
    windowS = the "on wall" number (physical stickers the camera sees) is smoothed over the last windowS
