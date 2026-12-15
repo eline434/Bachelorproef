@@ -27,6 +27,7 @@ const spc = n => H ? [n[0] * RW, n[1] * RH] : [n[0] * VW, n[1] * VH];
 function addSticker(p, colour) {
     const s = { id: nextId++, n: [p[0] / RW, p[1] / RH], colour, lastSeen: performance.now() };
     stickers.push(s);
+    stickerBorn.set(s.id, performance.now());   // the new sticker lights up (drawing.js)
     setLines(calculateConnections());
     updateCounts();
     saveSticker(s);

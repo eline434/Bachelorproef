@@ -67,6 +67,7 @@ supabase/dot_counts.sql colours table (color, hex, category, count) + trigger th
 | `H`, `Hinv`, `calPts`, `calibrating`, `chessOn` and the other `chess*` | calibration.js | calibration |
 | `PALETTE`, `PAL_BY_NAME`, `disabledColours` | recognition.js | colours to recognise |
 | `wallWin`, `wallCtx`, `litShape`, `nextShapeAt` | drawing.js | wall window, lit shape |
+| `stickerBorn` | drawing.js | when each new sticker was placed (set in `addSticker`), for its light-up glow (`LINES.pulseMs`); deleted when the glow is over |
 | `lineBorn` | lines.js | when each line appeared (for the grow-in animation) |
 | `wallHistory`, `wallCounts` | counts.js | recent per-colour dot counts and their median (physical stickers on the wall; null when not calibrated) |
 | `DB`, `DB_KEY`, `session`, `SESSION_ID`, `paletteJson` | database.js | Supabase connection |
@@ -88,7 +89,7 @@ else:
     stepChess(now)       calibration.js  tries to find the chessboard while it is shown
     pauseGone(now)       removing.js     keeps every circle fresh, so nothing is removed while not calibrated
 updateShapes(now)        drawing.js      picks/ends the lit shape
-drawRegistry(...)        drawing.js      stickers + lines on #view and #rect
+drawRegistry(...)        drawing.js      stickers + lines + glow of new stickers on #view and #rect
 drawCalibration(vctx)    calibration.js  corner clicks, found squares, wall outline
 drawSuspects(rctx)       removing.js     red rings around circles whose dot seems gone
 drawWallWindow()         drawing.js      projector window: the chessboard, or only the lines (no dots)

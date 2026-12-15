@@ -5,6 +5,9 @@
    so nothing here runs on its own. main.js calls them from frame() and from the buttons. */
 
 /* ---------- stickers and lines ---------- */
+// When each sticker was placed (id -> time), so a new sticker can light up. Set by addSticker() in main.js;
+// an entry is deleted as soon as its glow is over (or its sticker is gone).
+const stickerBorn = new Map();
 // lw scales the line widths. showDots = false draws only the lines (used for the projector,
 // where the real stickers are already on the wall, so drawn dots would cover them).
 // look = how a lit shape looks (the wall window passes its own settings, see SHAPES.wall).
@@ -22,6 +25,17 @@ function drawRegistry(ctx, pos, r, lw = 1, showDots = true, look = SHAPES) {
     });
     ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 5 * lw; ctx.stroke();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * lw; ctx.stroke();
+    // a soft white glow that swells and fades around a new sticker (also in the wall window: there it lights
+    // up the real sticker on the wall). Drawn before the dots, so a dot stays on top of its own glow.
+    stickerBorn.forEach((t0, id) => {
+        const s = byId.get(id), t = (now - t0) / LINES.pulseMs;
+        if (!s || t >= 1) { stickerBorn.delete(id); return; }   // glow over, or sticker removed
+        const p = pos(s.n), R = (r + 26 * lw) * (.5 + .5 * Math.sin(Math.min(1, t * 2) * Math.PI / 2));   // grows in the first half
+        const k = t < .25 ? t / .25 : 1 - (t - .25) / .75;   // brightness: quick in, slow out
+        const g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], R);
+        g.addColorStop(0, `rgba(255,255,255,${.75 * k})`); g.addColorStop(.45, `rgba(255,255,255,${.3 * k})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], R, 0, 7); ctx.fill();
+    });
     if (!showDots) return;
     stickers.forEach(s => {
         const p = pos(s.n); ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7);

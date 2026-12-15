@@ -95,6 +95,7 @@ supabase.channel('dots')
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
 | `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
+| `LINES.pulseMs` | How long a new sticker lights up (soft white glow, also on the projector), in ms (0 = off) |
 | `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart), how long (`showMs`), and how it looks (`glow`, `glowSize`, `fill`, `colour`), with a separate look for the wall window in `SHAPES.wall` |
 
 ### Lines
@@ -170,7 +171,7 @@ state): the functions use the shared state in `main.js` (stickers, lines, canvas
 |---|---|---|---|
 | recognition.js | Colour helpers | `hueOf`, `hueDist` | Convert colours to hue and compare hues for colour classification |
 | recognition.js | Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4) |
-| drawing.js | Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
+| drawing.js | Rendering | `drawRegistry`, `stickerBorn` | Draws stickers and lines on any canvas, and a glow around a sticker that was just placed |
 | drawing.js | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector: the chessboard, then only the lines (no dots, the real stickers are already on the wall) |
 | drawing.js | Shapes | `findShapes`, `updateShapes`, `drawShape` | Now and then lights up a triangle or four-sided shape in the line web |
 | main.js | Helpers | `$`, `hexToRgb` | Element lookup, hex colour to RGB |

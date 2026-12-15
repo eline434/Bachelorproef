@@ -27,8 +27,9 @@ const CHESS = { cols: 15, rows: 9 };
 /* ---------- LINES BETWEEN STICKERS ----------
    min = every sticker gets at least this many lines (if there are enough stickers)
    max = no sticker ever gets more than this many lines
-   growMs = how long a new line takes to grow from one sticker to the other (milliseconds, 0 = no animation) */
-const LINES = { min: 2, max: 7, growMs: 600 };
+   growMs = how long a new line takes to grow from one sticker to the other (milliseconds, 0 = no animation)
+   pulseMs = how long a new sticker lights up: a soft white glow that swells and fades (milliseconds, 0 = off) */
+const LINES = { min: 2, max: 7, growMs: 600, pulseMs: 1200 };
 
 /* ---------- SHAPES THAT LIGHT UP ----------
    Now and then a closed shape in the web of lines (a triangle or a four-sided shape) lights up softly,
