@@ -101,6 +101,7 @@ supabase.channel('dots')
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
 | `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
+| `LINES.width` | Thickness of the lines (the dark edge around them is twice as wide) |
 | `LINES.pulseMs` | How long a new sticker lights up (soft white glow, also on the projector), in ms (0 = off) |
 | `LEARN` | Learning colours: frames measured per clicked sticker, search radius around the click, how far a sticker may be from its learned colour (`minLimit`, `strengthPart`, `maxRoom`), and `follow` (how strongly a learned colour follows the light, 0 = off) |
 | `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart), how long (`showMs`), and how it looks (`glow`, `glowSize`, `fill`, `colour`), with a separate look for the wall window in `SHAPES.wall` |

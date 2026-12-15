@@ -23,8 +23,9 @@ function drawRegistry(ctx, pos, r, lw = 1, showDots = true, look = SHAPES) {
         const A = pos(byId.get(l[0]).n), B = pos(byId.get(l[1]).n);
         ctx.moveTo(A[0], A[1]); ctx.lineTo(A[0] + (B[0] - A[0]) * e, A[1] + (B[1] - A[1]) * e);
     });
-    ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 5 * lw; ctx.stroke();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * lw; ctx.stroke();
+    // a dark edge (twice as wide) under the white line, so the line stays visible on a light background
+    ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 2 * LINES.width * lw; ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = LINES.width * lw; ctx.stroke();
     // a soft white glow that swells and fades around a new sticker (also in the wall window: there it lights
     // up the real sticker on the wall). Drawn before the dots, so a dot stays on top of its own glow.
     stickerBorn.forEach((t0, id) => {
