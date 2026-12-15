@@ -45,7 +45,7 @@ alter table public.dots drop constraint if exists dots_color_fkey;
 alter table public.dots add constraint dots_color_fkey
     foreign key (color) references public.dot_counts (color) on update cascade on delete restrict;
 
--- Count +1 for every new dot, -1 for every deleted dot ("Clear stickers and lines" brings them back to 0).
+-- Count +1 for every new dot, -1 for every deleted dot ("Clear stickers and lines" removes the dots of that session).
 -- Runs inside the database, so two dots at the same moment can never overwrite each other's count.
 create or replace function public.dots_update_count() returns trigger
 language plpgsql security definer set search_path = public as $$

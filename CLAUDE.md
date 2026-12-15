@@ -128,7 +128,7 @@ status line
 - `dots`: one row per confirmed sticker (`session_id`, `sticker_id`, `color`, `x`, `y` in wall 0..1).
   Everyone may read; only the owner's logged-in user may insert/delete (RLS, see schema.sql).
   A removed sticker's row is deleted by `session_id` + `sticker_id` (`deleteSticker`).
-  "Clear stickers and lines" deletes **all** rows (`?id=gt.0`).
+  "Clear stickers and lines" deletes only the rows of this session (`?session_id=eq.SESSION_ID`).
 - `dot_counts`: one row per colour (`color`, `hex`, `category`, `count`). The app only reads it; a trigger
   changes `count` on every insert/delete in `dots`. `dots.color` is a foreign key to `dot_counts.color`.
 - The live table holds the colours the user actually uses; the inserts in dot_counts.sql are outdated
