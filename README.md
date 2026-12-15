@@ -31,12 +31,18 @@ No build step, no dependencies: plain HTML, CSS and JavaScript.
      on the projector (double-click). The app finds the board and calculates the homography automatically.
    - **Calibrate wall (4 corners)**: click the top-left, top-right, bottom-right and bottom-left
      corner dot in the camera view. Clicks snap to the nearest detected dot.
-3. Place stickers on the wall. Once a dot has stayed still for the time set in *Hold still for (s)*,
+3. Optional but recommended: **learn the colours**. The printed stickers never look exactly like their
+   hex code on the webcam. Press **Learn** next to a colour, click a few stickers of that colour in the
+   straight-on view (cyan ring = measuring, green ring = done), spread over the wall, then press **Done**.
+   A ✓ appears after the name. Learned colours are saved in this browser; learn again when the camera, the
+   light or the wall changes. **Forget learned colours** goes back to the hex codes. While learning, no
+   stickers are added or removed.
+4. Place stickers on the wall. Once a dot has stayed still for the time set in *Hold still for (s)*,
    it becomes a permanent sticker. After every new sticker, the lines are recalculated
    (see *Lines* below).
-4. Below the status line, a counter shows how many confirmed stickers there are per colour
+5. Below the status line, a counter shows how many confirmed stickers there are per colour
    (blue, pink, yellow) and in total. Candidates that are still being checked are not counted.
-5. **Copy** exports the stickers, lines and counts per colour as JSON (coordinates 0..1 in wall space).
+6. **Copy** exports the stickers, lines and counts per colour as JSON (coordinates 0..1 in wall space).
 
 The sliders set colour strength, minimum and maximum dot size, and hold time.
 **Un-calibrate** and **Clear stickers and lines** reset the state.
@@ -95,6 +101,7 @@ supabase.channel('dots')
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
 | `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
+| `LEARN` | Learning colours: frames measured per clicked sticker, search radius around the click, how far a sticker may be from its learned colour (`minLimit`, `strengthPart`, `maxRoom`), and `follow` (how strongly a learned colour follows the light, 0 = off) |
 | `SHAPES` | How often a shape lights up (`minGapS`–`maxGapS` seconds apart), how long (`showMs`), and how it looks (`glow`, `glowSize`, `fill`, `colour`), with a separate look for the wall window in `SHAPES.wall` |
 
 ### Lines
@@ -137,6 +144,7 @@ dot tunnel/
     ├── supabase.example.js  Template for the Supabase settings
     ├── supabase.local.js    Your Supabase URL, key and login (not in git)
     ├── recognition.js       Which colours to look for, and finding the sticker dots (detect)
+    ├── learning.js          Learning what each colour really looks like on the camera (Learn buttons)
     ├── drawing.js           Drawing stickers, lines, shapes and the wall window
     ├── calibration.js       Everything for the calibration: homography, chessboard, 4 corner clicks
     ├── lines.js             Which stickers are connected: shortest pairs first, min/max lines per sticker
@@ -163,18 +171,20 @@ webcam ──► camera canvas (#view)
 
 ### Modules
 
-`recognition.js`, `drawing.js`, `calibration.js`, `database.js`, `lines.js`, `counts.js` and `removing.js` are loaded before `main.js`. They only define functions (and their own
+`recognition.js`, `learning.js`, `drawing.js`, `calibration.js`, `database.js`, `lines.js`, `counts.js` and `removing.js` are loaded before `main.js`. They only define functions (and their own
 state): the functions use the shared state in `main.js` (stickers, lines, canvases) when `main.js` calls them.
 
 | File | Part | Functions | Role |
 |---|---|---|---|
 | recognition.js | Colour helpers | `hueOf`, `hueDist` | Convert colours to hue and compare hues for colour classification |
-| recognition.js | Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4) |
+| recognition.js | Detection | `detect` | Finds blobs in any active colour and keeps only round ones (aspect ratio + fill ≈ π/4). Learned colours are matched in Lab (a, b), the others on the hue of their hex |
+| learning.js | Learning colours | `loadLearned`, `startLearning`, `learnClick`, `learnStep`, `finishLearning`, `forgetLearned`, `followLearned`, `drawLearning` | Measures clicked stickers in Lab (a, b), averages them into a learned colour (saved in localStorage), and lets it follow slow changes in the light |
+| learning.js | Matching | `rgbToAb`, `learnDist`, `learnLimit`, `learnedLimit` | Colour maths and how far a pixel may be from a learned colour |
 | drawing.js | Rendering | `drawRegistry` | Draws stickers and lines on any canvas |
 | drawing.js | Wall window | `openWallWindow`, `drawWallWindow` | Second window for the projector: the chessboard, then only the lines (no dots, the real stickers are already on the wall) |
 | drawing.js | Shapes | `findShapes`, `updateShapes`, `drawShape` | Now and then lights up a triangle or four-sided shape in the line web |
 | main.js | Helpers | `$`, `hexToRgb` | Element lookup, hex colour to RGB |
-| recognition.js | Colour list | `setPalette`, `buildColourControls` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox per colour |
+| recognition.js | Colour list | `setPalette`, `buildColourControls` | Active colours (from Supabase `dot_counts` or config.js); builds a checkbox and a Learn button per colour |
 | calibration.js | Matrix maths | `mul`, `inv`, `apply`, `normT`, `findHomography` | 3×3 matrices and a normalised DLT homography from point pairs |
 | calibration.js | Calibration state | `H`, `Hinv`, `calPts`, `calibrating`, `setH` | The homography (wall → camera); changing it keeps stickers in place |
 | calibration.js | Straight-on wall | `rectify` | Uses H to copy the wall from the camera image into the straight-on view |

@@ -39,15 +39,21 @@ function track(now) {
     dots.forEach(d => {
         if (stW.some(p => Math.hypot(p[0] - d[0], p[1] - d[1]) < tol * 1.6)) return;   // already a sticker
         let c = cands.find(c => Math.hypot(c.ax - d[0], c.ay - d[1]) < tol);          // anything that moves starts over
-        if (!c) { c = { ax: d[0], ay: d[1], sx: 0, sy: 0, n: 0, t0: now, miss: 0, seen: false, colour: d[3] }; cands.push(c); }
-        c.sx += d[0]; c.sy += d[1]; c.n++; c.miss = 0; c.seen = true;
+        if (!c) { c = { ax: d[0], ay: d[1], sx: 0, sy: 0, sa: 0, sb: 0, n: 0, t0: now, miss: 0, seen: false, colour: d[3] }; cands.push(c); }
+        c.sx += d[0]; c.sy += d[1]; c.sa += d[4] ?? NaN; c.sb += d[5] ?? NaN; c.n++; c.miss = 0; c.seen = true;
     });
     cands.forEach(c => { if (!c.seen) c.miss++; });
     cands = cands.filter(c => c.miss <= 8);
-    cands.forEach(c => { if (now - c.t0 >= hold) { addSticker([c.sx / c.n, c.sy / c.n], c.colour); c.done = true; } });
+    cands.forEach(c => {
+        if (now - c.t0 < hold) return;
+        addSticker([c.sx / c.n, c.sy / c.n], c.colour);
+        followLearned(c.colour, c.sa / c.n, c.sb / c.n);   // a learned colour follows the light (learning.js)
+        c.done = true;
+    });
     cands = cands.filter(c => !c.done);
 }
 
+loadLearned();        // learned colours saved in this browser (learning.js), needed by setPalette
 setPalette(COLOURS);
 
 startDatabase();   // log in, load the colours from Supabase (database.js)
@@ -61,11 +67,16 @@ function frame() {
     vctx.drawImage(video, 0, 0, VW, VH);
     if (H) {
         rectify();   // 1. the wall seen straight-on, into the rect canvas (calibration.js)
+        learnStep(); // measures a clicked sticker while learning a colour, before anything is drawn (learning.js)
         // 2. detect and track stickers ONLY in the rectified (straight-on) wall image, in wall pixels
         dots = detect(rect, RW, RH, SHAPE.wall);
-        track(now);
         countWall(dots, now);   // physical stickers on the wall (counts.js)
-        checkGone(now);         // remove circles whose real sticker was taken off (removing.js)
+        if (learning) {         // while a colour is being learned: no new stickers, none removed (learning.js)
+            cands = []; pauseGone(now);
+        } else {
+            track(now);
+            checkGone(now);     // remove circles whose real sticker was taken off (removing.js)
+        }
     } else {
         // not calibrated: no sticker detection. While calibrating, dots are only used to snap the corner clicks.
         dots = calibrating ? detect(video, VW, VH, SHAPE.camera) : [];
@@ -88,9 +99,11 @@ function frame() {
             rctx.beginPath(); rctx.arc(x, y, 9, -Math.PI / 2, -Math.PI / 2 + Math.min(1, age / hold) * 2 * Math.PI); rctx.stroke();
         });
         drawSuspects(rctx, now);   // red rings: circles whose dot seems gone (removing.js)
+        drawLearning(rctx);        // cyan/green rings while learning a colour (learning.js)
     } else { rctx.fillStyle = '#111'; rctx.fillRect(0, 0, rect.width, rect.height); }
     drawWallWindow();
-    if (!calibrating && !chessOn && now > noteUntil) {
+    if (learning && H && now > noteUntil) $('status').textContent = learnStatus();
+    else if (!calibrating && !chessOn && now > noteUntil) {
         $('status').textContent = H ? `${wallCounts ? wallCounts.total : 0} stickers on the wall, ${stickers.length} circles, ${lines.length} lines.`
             : 'Not calibrated yet: stickers are only detected in the straight-on view, so calibrate the wall first.';
     }
@@ -98,6 +111,8 @@ function frame() {
 
 /* ---------- interaction ---------- */
 view.addEventListener('click', cornerClick);
+rect.addEventListener('click', learnClick);   // click a sticker while learning a colour (learning.js)
+$('forget').onclick = forgetLearned;
 $('chess').onclick = startChess;
 $('cal').onclick = startCorners;
 $('reset').onclick = resetCalibration;
