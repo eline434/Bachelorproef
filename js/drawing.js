@@ -8,23 +8,44 @@
 // When each sticker was placed (id -> time), so a new sticker can light up. Set by addSticker() in main.js;
 // an entry is deleted as soon as its glow is over (or its sticker is gone).
 const stickerBorn = new Map();
+// soft start and soft stop: 0 → 1 for k from 0 to 1 (growing lines, and the sides of a lit shape)
+const easeInOut = k => k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
 // lw scales the line widths. showDots = false draws only the lines (used for the projector,
 // where the real stickers are already on the wall, so drawn dots would cover them).
 function drawRegistry(ctx, pos, r, lw = 1, showDots = true) {
     const byId = new Map(stickers.map(s => [s.id, s]));
     const now = performance.now();
     if (litShape) drawGlow(ctx, litShape, byId, pos, lw, now);   // lit shape first, so the lines are drawn on top of it
-    ctx.beginPath();
+    // Every line grows from the older sticker (A) to the newer one (B) over LINES.growMs, with a soft start and
+    // a soft stop. segs = the part of each line to draw [from, to]; tips = the growing end of each line that is
+    // not finished yet [point, strength], strength 1 when it starts and 0 when the line is complete.
+    const grow = LINES.growMs, segs = [], tips = [];
     lines.forEach(l => {
-        // grow from the older sticker (a) to the newer one (b), easing out (fast start, soft stop)
-        const t = LINES.growMs > 0 ? Math.min(1, (now - (lineBorn.get(lineKey(l)) ?? 0)) / LINES.growMs) : 1;
-        const e = 1 - Math.pow(1 - t, 3);
-        const A = pos(byId.get(l[0]).n), B = pos(byId.get(l[1]).n);
-        ctx.moveTo(A[0], A[1]); ctx.lineTo(A[0] + (B[0] - A[0]) * e, A[1] + (B[1] - A[1]) * e);
+        const A = byId.get(l[0]), B = byId.get(l[1]); if (!A || !B) return;
+        const t = grow > 0 ? Math.max(0, Math.min(1, (now - (lineBorn.get(lineKey(l)) ?? 0)) / grow)) : 1;
+        if (t <= 0) return;
+        const e = easeInOut(t), P = pos(A.n), Q = pos(B.n), T = [P[0] + (Q[0] - P[0]) * e, P[1] + (Q[1] - P[1]) * e];
+        segs.push([P, T]); if (t < 1) tips.push([T, 1 - t]);
     });
+    // Lines that went away do the same backwards: they shrink from the sticker that is gone (or the newer one)
+    // back to the one that stays, with the same soft start/stop and light on the moving end.
+    lineGone.forEach((g, k) => {
+        const t = grow > 0 ? (now - g.t0) / grow : 1;
+        if (t >= 1) { lineGone.delete(k); return; }   // fully gone
+        const e = g.len * (1 - easeInOut(Math.max(0, t))), P = pos(g.ends[0]), Q = pos(g.ends[1]);
+        const T = [P[0] + (Q[0] - P[0]) * e, P[1] + (Q[1] - P[1]) * e];
+        segs.push([P, T]); tips.push([T, 1 - t]);
+    });
+    ctx.beginPath(); segs.forEach(([P, T]) => { ctx.moveTo(P[0], P[1]); ctx.lineTo(T[0], T[1]); });
     // a dark edge (twice as wide) under the white line, so the line stays visible on a light background
     ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 2 * LINES.width * lw; ctx.stroke();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = LINES.width * lw; ctx.stroke();
+    // a small soft light on the moving end of a line, fading as the line reaches its sticker (or disappears)
+    tips.forEach(([T, k]) => {
+        const R = 6 * LINES.width * lw, g = ctx.createRadialGradient(T[0], T[1], 0, T[0], T[1], R);
+        g.addColorStop(0, `rgba(255,255,255,${.9 * k})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(T[0], T[1], R, 0, 7); ctx.fill();
+    });
     // a soft white glow that swells and fades around a new sticker (also in the wall window: there it lights
     // up the real sticker on the wall). Drawn before the dots, so a dot stays on top of its own glow.
     stickerBorn.forEach((t0, id) => {
@@ -131,8 +152,6 @@ function updateShapes(now) {
     if (!shapes.length) { nextShapeAt = now + 1000; return; }   // nothing closed yet: look again in a second
     litShape = { ids: shapes[Math.floor(Math.random() * shapes.length)], t0: now };
 }
-// soft start and soft stop: 0 → 1 for k from 0 to 1
-const easeInOut = k => k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
 // Draws the lit shape gl = { ids, t0 } (see updateShapes) for GLOW.ms (see GLOW in config.js):
 // first its sides are traced with a bright line, one after another, then a faint light fills the shape,
 // and everything fades out. byId = stickers by id, pos = sticker → pixels on this canvas, lw = line scale.

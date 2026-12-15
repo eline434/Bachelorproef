@@ -41,7 +41,8 @@ const CHESS = { cols: 15, rows: 9 };
 /* ---------- LINES BETWEEN STICKERS ----------
    min = every sticker gets at least this many lines (if there are enough stickers)
    max = no sticker ever gets more than this many lines
-   growMs = how long a new line takes to grow from one sticker to the other (milliseconds, 0 = no animation)
+   growMs = how long a new line takes to grow from one sticker to the other, and a line that goes away to shrink back
+            (milliseconds, 0 = no animation)
    pulseMs = how long a new sticker lights up: a soft white glow that swells and fades (milliseconds, 0 = off)
    width = thickness of the white line in pixels of the straight-on view (was 2.5); the dark edge around it is
            twice as wide. In the wall window it grows with the window size. */

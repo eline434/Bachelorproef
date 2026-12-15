@@ -70,7 +70,7 @@ supabase/dot_counts.sql colours table (color, hex, category, count) + trigger th
 | `LEARNED`, `learning` | learning.js | learned colours (name → `{ a, b, n }`, saved in localStorage `tunnel_learned_colours`); the colour being learned right now (null otherwise) |
 | `wallWin`, `wallCtx`, `litShape`, `nextShapeAt` | drawing.js | wall window, lit shape |
 | `stickerBorn` | drawing.js | when each new sticker was placed (set in `addSticker`), for its light-up glow (`LINES.pulseMs`); deleted when the glow is over |
-| `lineBorn` | lines.js | when each line appeared (for the grow-in animation) |
+| `lineBorn`, `lineEnds`, `lineGone` | lines.js | when each line appeared (grow-in animation); where its two stickers are; lines that went away and are shrinking (deleted in `drawRegistry` when done) |
 | `wallHistory`, `wallCounts` | counts.js | recent per-colour dot counts and their median (physical stickers on the wall; null when not calibrated) |
 | `DB`, `DB_KEY`, `session`, `SESSION_ID`, `paletteJson` | database.js | Supabase connection |
 

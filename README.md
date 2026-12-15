@@ -100,7 +100,7 @@ supabase.channel('dots')
 | `COLOUR_REFRESH_S` | How often (seconds) the app checks the database for changed colours |
 | `CHESS.cols` / `CHESS.rows` | Chessboard size in squares (keep both odd) |
 | `LINES.min` / `LINES.max` | Minimum and maximum number of lines per sticker |
-| `LINES.growMs` | Duration of the grow-in animation of a new line, in ms (0 = off) |
+| `LINES.growMs` | Duration of the grow-in animation of a new line, and of the shrink animation of a line that goes away, in ms (0 = off) |
 | `LINES.width` | Thickness of the lines (the dark edge around them is twice as wide) |
 | `LINES.pulseMs` | How long a new sticker lights up (soft white glow, also on the projector), in ms (0 = off) |
 | `LEARN` | Learning colours: frames measured per clicked sticker, search radius around the click, how far a sticker may be from its learned colour (`minLimit`, `strengthPart`, `maxRoom`), and `follow` (how strongly a learned colour follows the light, 0 = off) |
@@ -121,7 +121,10 @@ Short connections always go first, so stickers connect to their near neighbours.
 set is recalculated, an existing line can move when a new sticker lands closer.
 
 New lines grow in from the older sticker to the newer one (`setLines()` remembers when each line
-appeared; `drawRegistry()` draws it partly until `LINES.growMs` has passed). Lines that already
+appeared; `drawRegistry()` draws it partly until `LINES.growMs` has passed), with a soft start and a
+soft stop and a small light on the growing end that fades as the line arrives. Lines that go away
+(a sticker removed, a new sticker changing the set, "Clear") shrink back the same way over `LINES.growMs`
+(`lineGone`), towards the sticker that stays. Lines that already
 existed are not animated again.
 
 ### Shapes that light up
