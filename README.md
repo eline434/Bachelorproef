@@ -70,7 +70,10 @@ Setup:
 If `supabase.local.js` is missing or not filled in, the app works as before and saves nothing.
 A `sb_secret_…` key is refused on purpose: secret keys bypass all security rules.
 
-**Clear stickers and lines** also deletes **all** rows in `dots` (from every session).
+**Clear stickers and lines** also deletes the rows in `dots` of this session only (the dots saved since
+this page was opened). Rows from other sessions stay.
+**Closing or reloading the page** deletes the rows of that session too, so the table only holds the dots of
+pages that are open. This can't work when the browser crashes or the internet is gone: those rows stay.
 
 Listening from another project (supabase-js):
 ```js
@@ -183,7 +186,7 @@ state): the functions use the shared state in `main.js` (stickers, lines, canvas
 | removing.js | Removing | `checkGone`, `removeStickers`, `pauseGone`, `drawSuspects` | When the wall shows fewer dots of a colour than there are circles, the longest-unseen circles of that colour get a red ring; after `COUNTS.goneS` s unseen they are removed (screen + database). Nothing is removed when more than `COUNTS.maxGone` seem gone at once (someone in front of the wall) |
 | lines.js | Lines | `calculateConnections`, `setLines` | Shortest-pairs-first connection with a min/max number of lines per sticker |
 | main.js | Frame loop | `frame` | Calls `rectify`, `detect` and `track` (or `stepChess` while not calibrated), then all the drawing |
-| database.js | Database | `startDatabase`, `getToken`, `dbRequest`, `saveSticker`, `deleteSticker`, `clearDatabase`, `loadColours` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), deletes the row of a removed sticker, empties the table on clear, loads the colours from `dot_counts` |
+| database.js | Database | `startDatabase`, `getToken`, `dbRequest`, `saveSticker`, `deleteSticker`, `clearDatabase`, `deleteSessionOnClose`, `loadColours` | Logs in as your Supabase user, sends one row per new sticker in the background (non-blocking), deletes the row of a removed sticker, deletes the rows of this session on clear and when the page closes, loads the colours from `dot_counts` |
 | counts.js | Counting | `buildCountChips`, `countWall`, `countPerColour`, `updateCounts` | Per colour: physical stickers seen on the wall (median over the last `COUNTS.windowS` s) and digital circles (confirmed stickers); an orange border when they differ. The page is only touched when a number changes |
 
 **Coordinate convention:** stickers are stored in normalised wall coordinates (0..1), so they stay
