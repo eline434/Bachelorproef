@@ -153,12 +153,14 @@ function followLearned(name, a, b) {
    cyan = the sticker being measured (the ring fills up), green = stickers already measured for this colour */
 function drawLearning(ctx) {
     if (!learning) return;
-    ctx.lineWidth = 2;
+    // the rings are as big as the area that is measured (LEARN.clickRadius), so you see what is looked at
+    const R = LEARN.clickRadius;
+    ctx.lineWidth = 1.5;
     ctx.strokeStyle = '#2ecc40';
-    learning.done.forEach(d => { ctx.beginPath(); ctx.arc(d.x, d.y, 10, 0, 2 * Math.PI); ctx.stroke(); });
+    learning.done.forEach(d => { ctx.beginPath(); ctx.arc(d.x, d.y, R, 0, 2 * Math.PI); ctx.stroke(); });
     if (learning.at) {
         const k = learning.samples.length / LEARN.frames;
         ctx.strokeStyle = '#00e5ff';
-        ctx.beginPath(); ctx.arc(learning.at[0], learning.at[1], 10, -Math.PI / 2, -Math.PI / 2 + Math.max(.05, k) * 2 * Math.PI); ctx.stroke();
+        ctx.beginPath(); ctx.arc(learning.at[0], learning.at[1], R, -Math.PI / 2, -Math.PI / 2 + Math.max(.05, k) * 2 * Math.PI); ctx.stroke();
     }
 }

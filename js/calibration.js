@@ -76,7 +76,8 @@ function rectify() {
    Because we drew it, we know where every square centre is in wall pixels. The camera finds the
    black squares, and their centres give many wall -> camera point pairs for findHomography.
    cols and rows are odd, so the 4 corner squares are white. Black squares on the outer edge may blend into
-   the dark wall around the projection; then only the inner black squares are used (the homography still
+   the dark wall (or the screen's black border) around the board, and often only some of them are found;
+   then the edge squares are ignored and only the inner black squares are used (the homography still
    covers the whole screen). Assumes the camera is roughly upright (not upside down). */
 function chessGeom() {   // cell size in wall pixels: the board fills the whole wall
     return { cw: RW / CHESS.cols, ch: RH / CHESS.rows, x0: 0, y0: 0 };
@@ -157,12 +158,15 @@ function walkGrid(cand, k) {
     if (cand.length < 4) return `found only ${cand.length} black squares`;
     const mx = cand.reduce((s, b) => s + b.x, 0) / cand.length, my = cand.reduce((s, b) => s + b.y, 0) / cand.length;
     const start = cand.reduce((p, q) => Math.hypot(q.x - mx, q.y - my) < Math.hypot(p.x - mx, p.y - my) ? q : p);
-    // the 4 nearest blobs of the start square are its diagonal neighbours
-    const nb = cand.filter(b => b !== start).sort((p, q) => Math.hypot(p.x - start.x, p.y - start.y) - Math.hypot(q.x - start.x, q.y - start.y)).slice(0, 4)
-        .map(b => [b.x - start.x, b.y - start.y]);
-    const v1 = nb.reduce((p, q) => q[0] + q[1] > p[0] + p[1] ? q : p);   // towards down-right
-    const v2 = nb.reduce((p, q) => q[0] - q[1] > p[0] - p[1] ? q : p);   // towards up-right
-    if (v1 === v2) return 'grid direction unclear';
+    // The first steps: the nearest square down-right and the nearest square up-right of the start square are its
+    // diagonal neighbours. Only squares that lie clearly to the side count (more than a quarter as far sideways as
+    // up or down): when the camera looks at the board at a steep angle, the rows are squashed and the square two
+    // rows lower (straight below) can be nearer than a diagonal neighbour.
+    const off = cand.filter(b => b !== start).map(b => [b.x - start.x, b.y - start.y]);
+    const nearest = sy => off.filter(([dx, dy]) => dy * sy > 0 && dx > .25 * Math.abs(dy))
+        .reduce((p, q) => !p || Math.hypot(...q) < Math.hypot(...p) ? q : p, null);
+    const v1 = nearest(1), v2 = nearest(-1);   // towards down-right and towards up-right
+    if (!v1 || !v2) return 'grid direction unclear';
     const at = new Map([[start, { a: 0, b: 0, v1, v2 }]]), taken = new Map([['0,0', start]]), queue = [start];
     while (queue.length) {
         const blob = queue.shift(), g = at.get(blob);
@@ -184,18 +188,34 @@ function walkGrid(cand, k) {
     const pts = [...at].map(([blob, g]) => ({ blob, c: g.a + g.b, r: g.a - g.b }));
     const c0 = Math.min(...pts.map(p => p.c)), c1 = Math.max(...pts.map(p => p.c));
     const r0 = Math.min(...pts.map(p => p.r)), r1 = Math.max(...pts.map(p => p.r));
-    for (const e of [0, 1]) {   // whole board (edge squares visible) or only the inner part (edge squares lost in the dark)
-        if (c1 - c0 !== CHESS.cols - 1 - 2 * e || r1 - r0 !== CHESS.rows - 1 - 2 * e) continue;
-        const cells = pts.map(p => ({ blob: p.blob, c: p.c - c0 + e, r: p.r - r0 + e }));
+    const size = `${c1 - c0 + 1} x ${r1 - r0 + 1}`;
+    const pairs = cells => cells.map(p => [[p.c, p.r], [p.blob.x * k, p.blob.y * k]]);
+    // 1. the whole board, every edge square included: use them all
+    if (c1 - c0 === CHESS.cols - 1 && r1 - r0 === CHESS.rows - 1 && pts.length === chessCells().length) {
+        const cells = pts.map(p => ({ blob: p.blob, c: p.c - c0, r: p.r - r0 }));
         if ((cells[0].c + cells[0].r) % 2 !== 1) return 'grid does not line up with the black squares';
-        const full = cells.length === chessCells(e).length;
-        // whole outline found but some edge squares missing: fall back to the inner squares only
-        const use = full || e ? cells : cells.filter(p => p.c > 0 && p.r > 0 && p.c < CHESS.cols - 1 && p.r < CHESS.rows - 1);
-        const need = chessCells(full ? e : 1).length;
-        if (use.length !== need) return `found ${use.length} of ${need} black squares in the grid`;
-        return use.map(p => [[p.c, p.r], [p.blob.x * k, p.blob.y * k]]);
+        return pairs(cells);
     }
-    return `the grid found is ${c1 - c0 + 1} x ${r1 - r0 + 1} squares, expected ${CHESS.cols} x ${CHESS.rows} (or ${CHESS.cols - 2} x ${CHESS.rows - 2} without the edge)`;
+    // 2. otherwise only the inner part (the board without its outer ring of squares). The edge squares touch
+    //    the dark border around the screen, so some of them are found and others not: the grid found can be
+    //    anything from the inner part to the whole board. Try every place where the inner part can lie in it and
+    //    keep the one that holds all inner black squares (and lines up with them: c + r odd). Found edge squares
+    //    outside it are simply not used.
+    const iw = CHESS.cols - 3, ih = CHESS.rows - 3, need = chessCells(1).length;
+    if (c1 - c0 < iw || r1 - r0 < ih || c1 - c0 > CHESS.cols - 1 || r1 - r0 > CHESS.rows - 1)
+        return `the grid found is ${size} squares, expected ${CHESS.cols} x ${CHESS.rows} (or ${CHESS.cols - 2} x ${CHESS.rows - 2} without the edge)`;
+    let best = null, bestOff = Infinity, most = 0;
+    for (let cs = c0; cs <= c1 - iw; cs++) for (let rs = r0; rs <= r1 - ih; rs++) {
+        const cells = pts.filter(p => p.c >= cs && p.c <= cs + iw && p.r >= rs && p.r <= rs + ih)
+            .map(p => ({ blob: p.blob, c: p.c - cs + 1, r: p.r - rs + 1 }));
+        if (!cells.length || (cells[0].c + cells[0].r) % 2 !== 1) continue;
+        most = Math.max(most, cells.length);
+        if (cells.length !== need) continue;
+        // if more than one place fits, take the one nearest the middle of the grid found
+        const off = Math.abs((cs - c0) - (c1 - iw - cs)) + Math.abs((rs - r0) - (r1 - ih - rs));
+        if (off < bestOff) { best = cells; bestOff = off; }
+    }
+    return best ? pairs(best) : `found ${most} of ${need} inner black squares (grid found: ${size})`;
 }
 let chessOn = false, chessT0 = 0, chessLast = 0, chessTry = 0, chessSeen = [];
 function startChess() {
