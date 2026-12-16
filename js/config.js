@@ -22,14 +22,15 @@ const COLOUR_REFRESH_S = 10;
    (See learning.js for how it works.) Colour values are in Lab a/b units: 0 = grey,
    about 15 = a pale colour, 60+ = a very strong colour.
    frames       = how many frames each clicked sticker is measured (more = a steadier average)
-   clickRadius  = how far around the click (wall pixels) to look for the sticker
+   clickRadius  = how far around the click (wall pixels) to look for the sticker; also the size of the rings.
+                  Keep it about as big as a sticker: bigger also measures the background around it
    minChroma    = a pixel must be at least this colourful to count (the white wall is about 0..5)
    minLimit     = how far a sticker may be from its learned colour and still match: at least this...
    strengthPart = ...or this part of the colour's strength, if that is more (strong colours vary more)
    maxRoom      = a colour with no other learned colour nearby may accept up to this much
    follow       = every confirmed sticker pulls its learned colour this part of the way towards what the
                   camera sees now, so the colour follows slow changes in the light (0 = off) */
-const LEARN = { frames: 20, clickRadius: 10, minChroma: 6, minLimit: 12, strengthPart: .35, maxRoom: 18, follow: .15 };
+const LEARN = { frames: 20, clickRadius: 6, minChroma: 6, minLimit: 12, strengthPart: .35, maxRoom: 18, follow: .15 };
 
 /* ---------- CHESSBOARD CALIBRATION ----------
    cols x rows = number of squares shown in the wall window during "Calibrate with chessboard".
