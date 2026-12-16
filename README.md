@@ -22,6 +22,9 @@ No build step, no dependencies: plain HTML, CSS and JavaScript.
    ```
    VS Code's *Live Server* extension also works.
 3. Open <http://localhost:8000/tunnel.html> in Chrome or Edge and allow camera access.
+4. Optional: to save the stickers in a database, **make your own Supabase database** first. It is not
+   included in the repository, and without it the app works but saves nothing. See
+   [Database](#database-supabase-optional) below.
 
 ## Usage
 
@@ -63,15 +66,22 @@ The app never writes to `dot_counts`: a database trigger raises `count` for ever
 Supabase user may **add and delete** dots; the tunnel app logs in as that user.
 Colours are added and changed in the Supabase dashboard.
 
-Setup:
-1. Supabase → **Authentication → Users → Add user → Create new user**: email + password, auto-confirm on.
-2. Supabase → **Authentication → Sign In / Providers**: switch off *Allow new users to sign up*.
-3. Supabase → **Project Settings → Data API**: make sure the `public` schema is exposed.
-4. Supabase → **SQL Editor**: paste [supabase/schema.sql](supabase/schema.sql), replace `YOUR-EMAIL`
+Setup: the repository does **not** contain a database or its login. Everyone who wants the stickers saved
+makes their own (free) Supabase project once, with these steps, or uses the URL, key and login of an
+existing project from its owner.
+1. Make an account on [supabase.com](https://supabase.com) and create a **new project** (any name and
+   region; remember the database password Supabase asks for, although the app doesn't need it).
+2. Supabase → **Authentication → Users → Add user → Create new user**: email + password, auto-confirm on.
+3. Supabase → **Authentication → Sign In / Providers**: switch off *Allow new users to sign up*.
+4. Supabase → **Project Settings → Data API**: make sure the `public` schema is exposed.
+5. Supabase → **SQL Editor**: paste [supabase/schema.sql](supabase/schema.sql), replace `YOUR-EMAIL`
    with the user's email, and run it. Then run [supabase/dot_counts.sql](supabase/dot_counts.sql).
-5. Copy `js/supabase.example.js` to `js/supabase.local.js` and fill in the project URL, the
+6. Supabase → **Table Editor → dot_counts**: put in the colours of your own stickers, one row per colour
+   (`color` = name, `hex`, `category`). dot_counts.sql only adds three example colours (blue, pink,
+   yellow): change or delete them to match your stickers.
+7. Copy `js/supabase.example.js` to `js/supabase.local.js` and fill in the project URL, the
    **publishable** key, and the user's email + password. This file is in `.gitignore`.
-6. Reload the page. The status line briefly says *Logged in to the database.*
+8. Reload the page. The status line briefly says *Logged in to the database.*
 
 If `supabase.local.js` is missing or not filled in, the app works as before and saves nothing.
 A `sb_secret_…` key is refused on purpose: secret keys bypass all security rules.
